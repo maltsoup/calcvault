@@ -22,8 +22,8 @@ android {
         applicationId = "io.github.maltsoup.calcvault"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.1.0"
     }
 
     signingConfigs {
@@ -39,8 +39,11 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            // VirtualApp resolves framework classes, manifest stubs and native hooks by name
+            // at runtime, so the engine must not be obfuscated or shrunk by R8. The app code
+            // itself is small enough that minification is unnecessary.
+            isMinifyEnabled = false
+            isShrinkResources = false
             if (hasReleaseKeystore) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -84,6 +87,8 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
+
+    implementation(project(":virtualapp"))
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 

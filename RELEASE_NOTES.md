@@ -1,88 +1,141 @@
-# CalcVault v1.0.1
+# CalcVault v1.1.0 — experimental virtual space
 
-First **working** public release: a Material You calculator with a hidden, encrypted, fully offline vault.
+Adds an **experimental virtual space** (“Apps” tab) that clones other Android apps and runs them
+inside CalcVault, using a patched fork of the open-source VirtualApp engine. The calculator,
+encrypted vault and key wrapping are unchanged from v1.0.1.
 
-> **Fixes v1.0.0, which could not create a PIN.** Please install v1.0.1 instead of v1.0.0.
+> **Read the reality check before installing.** The virtual space was **not run on a device or
+> emulator** while building this release (emulators were skipped due to low RAM and no device was
+> attached), so cloning/launching on your Android version is untested. v1.1.0 also adds network
+> permissions. If you need a vault with **zero network permissions**, stay on v1.0.1.
 
-## Fixes in 1.0.1 (important)
+## What's new
 
-- **PIN setup failed every time on 1.0.0** (`Could not create the vault. Please try again.`). The
-  app tried to create its RSA Android Keystore key with `KeyGenerator.getInstance("RSA",
-  "AndroidKeyStore")`, but Android KeyStore only registers RSA key generation through
-  `KeyPairGenerator`. The exception was swallowed, so every PIN attempt failed. It now uses
-  `KeyPairGenerator` with a 2048-bit RSA OAEP key.
-- **PBKDF2 key was zeroed before use.** `deriveKek` wiped the derived key array in a `finally`
-  block even though it returned that same array, which would have turned every PIN's key-encryption
-  key into 32 zero bytes (letting any valid-format PIN pass the GCM check). Removed the wipe from
-  the derivation function; callers already wipe the key after use.
-- Added `VaultCryptoTest` unit tests covering key derivation, PIN-dependence of the derived key,
-  failure to decrypt with a wrong-PIN key, blob round-trip/tamper detection, and PIN rules.
-- Added local-only `Log.w` diagnostics (logcat tag `CalcVault`) for unexpected Keystore failures.
+- **Apps tab** in the vault (5th bottom tab) with a two-section list:
+  - **In your virtual space** — cloned apps with their guest labels/icons; tap to launch, trash
+    button to remove the virtual copy and its data (a confirmation dialog explains the phone copy
+    is untouched).
+  - **Clone from phone** — lists launchable apps on the phone (searchable when there are more than
+    8). Tap to clone the base APK plus all split APKs into CalcVault's private storage, preserving
+    split file names; apps already cloned show “in virtual space, tap to update” and are updated in
+    place (their virtual-space data is kept).
+- **Install APK** — the Apps tab FAB opens the system file picker (`OpenDocument`, `*/*`) and
+  installs a standalone APK into the virtual space. (Split-APK bundles picked as one file are not
+  supported; clone those from the phone.)
+- **Launching** — tap a cloned app to start it through the engine. Calculator goes to the
+  background, so the vault **locks automatically**; returning to Calculator requires the PIN again.
+  If the engine reports an error, a snackbar shows why instead of silently failing.
+- **Engine** — `:virtualapp` library module built from a modified copy of
+  [ISEKHON/VirtualApp](https://github.com/ISEKHON/VirtualApp) (commit `b3c634ad`, based on
+  asLody/VirtualApp). Xposed module loading is disabled; engine startup/initialization failures
+  fall back to “Virtual space unavailable” while the calculator and vault keep working.
+- **Background-service disguise** — the engine's foreground notification channel is named
+  “Calculator background service”; its `onTimeout` overrides stop the service cleanly when
+  Android 14/15 foreground-service limits expire. Only a low-importance notification is used.
 
-**Upgrading from 1.0.0:** safe to install directly over it. v1.0.0 always failed before writing a
-PIN, so there is no vault data to migrate. The signing key is unchanged.
+## Permissions and manifest changes (important)
 
-## Highlights
+Because cloned apps run under CalcVault's UID, the host manifest now declares:
 
-- **Calculator facade** — expression parser with precedence, parentheses, implicit multiplication,
-  powers, factorials, calculator-style percentages, scientific functions, `DEG`/`RAD`, live preview,
-  history, haptics, adaptive + monochrome launcher icon, label `Calculator`.
-- **Hidden vault** — while locked, type your PIN on the calculator and press `=` to unlock.
-- **Encrypted Photos, Videos and Files** — photo grid + zoomable viewer, video grid + in-app
-  player, file list with "open with" via a temporary read-only FileProvider URI.
-- **Material You** — dynamic wallpaper colors on Android 12+, built-in Material 3 palette below,
-  system/light/dark override in Settings.
-- **Security** — random 256-bit master key wrapped by PBKDF2-HMAC-SHA256 (120,000 iterations) + a
-  device-bound Android Keystore RSA-2048 OAEP key; every file, thumbnail and the index encrypted
-  with AES-256-GCM; `FLAG_SECURE` while unlocked; auto-lock on background; 5 wrong PINs →
-  30 s persisted cooldown; backups disabled; no runtime permissions, no internet permission.
-- **Settings** — change PIN, lock now, theme mode, encrypted storage stats, about.
+| Permission | Why |
+|---|---|
+| `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE` | so cloned apps can use the network (inherited from the host UID); no per-app network blocking |
+| `WAKE_LOCK` | lets cloned apps hold wake locks through the engine |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` | engine foreground service (`:x` process, `dataSync` type) |
+| `io.github.maltsoup.calcvault.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | auto-generated by AndroidX (signature-level) |
 
-## Download & install
+- **No dangerous runtime permissions** (camera, microphone, location, contacts, storage, SMS, …)
+  are requested and no runtime permission prompts appear; cloned apps asking for them are denied
+  and may not work fully.
+- `<queries>` adds a `MAIN`/`LAUNCHER` intent block so the clone picker can list launchable apps;
+  `QUERY_ALL_PACKAGES` is **not** requested.
+- `usesCleartextTraffic="true"` so cloned apps using plain HTTP keep working. CalcVault's own
+  calculator/vault code has no network I/O and sends nothing; whatever a cloned app sends is that
+  app's behaviour.
+- **Security hardening:** engine stub activities (`ShortcutHandleActivity`, `ChooserActivity`,
+  `ResolverActivity`) are forced to `exported="false"` (they are started with explicit in-app
+  intents), the exported `me.weishu.exposed.LogcatService` is removed from the merged manifest
+  (Xposed is disabled via `.disable_xposed`), and only `MainActivity` remains exported without a
+  permission (plus job services guarded by `BIND_JOB_SERVICE` and AndroidX's `DUMP`-protected
+  `ProfileInstallReceiver`).
 
-1. Download `app-release.apk` and `SHA256SUMS.txt` below.
-2. Verify the checksum:
-   ```bash
-   sha256sum -c SHA256SUMS.txt
-   ```
-3. Install the APK (allow installing unknown apps when prompted). Requires **Android 8.0+ (API 26)**.
-4. If you installed v1.0.0, install this over it; Android will update it in place.
+## Virtual space reality check
 
-On first launch, create a 4–8 digit PIN (not starting with 0). **There is no PIN recovery** — if
-you forget it, the vault cannot be decrypted. Later, the app opens as a calculator; type the PIN
-and press `=` to reach the vault.
+- **Experimental.** The upstream fork targets Android 5–14 and warns it is unstable; hidden-API
+  bypasses may fail on Android 15/16 and foreground-service limits may stop the engine's helper
+  service. Engine startup failure is handled gracefully (Apps tab shows “Virtual space unavailable”).
+- **Not encrypted by the vault PIN.** Vault files remain AES-256-GCM encrypted, but cloned-app
+  APKs and their data live unencrypted in CalcVault's private storage (normal Android app sandbox,
+  same UID as CalcVault). Uninstalling CalcVault or clearing its storage removes them.
+- **Not a system-level app hider and not a hardened sandbox.** The original app stays installed and
+  visible; cloned apps can show in recents/notifications; malicious cloned apps run with
+  CalcVault's UID and permissions.
+- **Many apps will not work:** no Google Play services, no hardware/dangerous permissions, no
+  per-app network blocking, signature/tamper/Play Integrity checks, widgets, notification
+  listeners, account managers, SELinux and scoped-storage quirks, and Android 15+ FGS limits.
+- **Storage/temp files:** a picked APK is copied to `cacheDir/virtual_import/` and deleted after
+  installation; cloned-app copies remain in private storage until removed.
+- **Silent/other limits:** cloned apps run in separate stub processes (`:p0`, …); notification
+  permission is not requested by CalcVault, so the engine's foreground-service notification may be
+  hidden on Android 13+ (the service still runs; this path is untested on device).
 
 ## Verification
 
 | | |
 |---|---|
 | Package | `io.github.maltsoup.calcvault` |
-| Version | `1.0.1` (versionCode 2) |
+| Version | `1.1.0` (versionCode 3) |
 | Min / target SDK | 26 / 35 |
-| APK size | 1,284,865 bytes (1.23 MB) |
-| APK SHA-256 | `183e5c644a5d91564a6db88d1c6ee74ccd25ed34591c9871484155d2b9e36481` |
-| Signer certificate SHA-256 | `0751437048b8b803e717ded532998ca986cf33b0322b450b1f441b6eac529427` |
+| Label | `Calculator` |
+| APK size | 13,926,914 bytes (~13.28 MiB; intentionally not minified — see below) |
+| APK SHA-256 | `51a0392a344d5d774297d60a096532b51315a06d0ad3fb459c5a40fb54da9cdc` |
+| Signer certificate SHA-256 | `0751437048b8b803e717ded532998ca986cf33b0322b450b1f441b6eac529427` (same as v1.0.0/v1.0.1) |
 | Signer | `CN=CalcVault, OU=Open Source, O=CalcVault, L=Internet, ST=Internet, C=US` (RSA 4096; APK Signature Scheme v2) |
-| Permissions | No runtime permissions; no `INTERNET`; merged manifest contains only AndroidX's auto-generated signature-level `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` |
+| Native libraries | `libva++.so` for `arm64-v8a`, `armeabi-v7a`, `x86_64`, NDK r27d, stripped, 16 KB page aligned; dependency shims also present for `armeabi`, `x86` |
+| Release build | R8 minification/resource shrinking **disabled** (VirtualApp resolves framework classes, stubs and native hooks by name at runtime); APK grew from 1.28 MB to ~13.3 MB |
+| Checks | 24/24 JVM unit tests pass; `assembleRelease` succeeds; `apksigner verify` passes (v2, 1 signer); `zipalign -c -P 16 4` passes; merged manifest inspected |
+| Not verified | **No on-device or emulator runtime test** was performed: cloning, launching, split APKs, DPIs/themes, guest icons/labels, `FLAG_SECURE` handoff, and Android 13–16 compatibility of the engine are untested in this build |
 
-- Automated checks: 24/24 JVM unit tests pass (expression engine, PIN throttle, calculator helpers,
-  vault crypto); R8-minified release build; verified with `apksigner`.
-- **Not tested on a physical device or emulator by the build environment** (none available). The
-  app was verified by compilation, unit tests, static review and APK inspection — please report
-  device-specific issues via GitHub Issues.
+- The vault crypto and PIN lockout code paths are unchanged, and the 24 unit tests cover the
+  expression engine, PIN throttle, calculator helpers and vault crypto.
+- **Build environment:** compilation, JVM tests, APK/manifest inspection only. Please report
+  device results and crashes (with Android version and logcat `CalcVault` lines if possible) via
+  GitHub Issues.
 
-## Known limitations in 1.0.x
+## Upgrading
 
-- This is a calculator + PIN + encrypted vault. It **does not hide other apps**, has no launcher
-  replacement, no VirtualApp-style sandbox and no built-in browser. Those are not included in v1.
-- While locked, a bare 4–8 digit number followed by `=` is treated as a PIN attempt; add an operator
-  (e.g. `1234+0`) to calculate with it.
-- PIN only (no biometrics), no encrypted backup/export/import yet, and no PIN recovery.
-- Deleted items are removed from the encrypted index and their blobs are deleted; flash storage does
-  not guarantee forensic erasure of old blocks.
-- Not affiliated with Google or with any “Calculator Vault” app; original code, assets, icon and
-  signing key under Apache-2.0.
+- Install directly over v1.0.1 (same signing key); existing vault data and PIN remain valid. New
+  permissions (`INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `WAKE_LOCK`,
+  `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`) appear in Android's app-info screen.
+- If you want the previous zero-network-permission build, v1.0.1 remains available at its release
+  page; it has no virtual space.
 
-## License
+## Known limitations
 
-Apache License 2.0 — see [LICENSE](https://github.com/maltsoup/calcvault/blob/main/LICENSE).
+- The virtual space is experimental and untested on real hardware (see above).
+- PIN only (no biometrics), no encrypted backup/export/import, and no PIN recovery. Forgetting the
+  PIN loses the vault contents; cloned-app data can be removed by clearing app data or uninstalling.
+- While locked, a bare 4–8 digit number followed by `=` is treated as a PIN attempt; add an
+  operator (e.g. `1234+0`) to calculate with it.
+- Virtual space does not hide CalcVault itself beyond its `Calculator` label/icon, and does not
+  hide or uninstall the original phone apps.
+- Flash storage does not guarantee physical erasure of deleted ciphertext or deleted cloned-app
+  data.
+- Not affiliated with Google or with any “Calculator Vault” app.
+
+## License and attribution
+
+CalcVault is Apache-2.0. The virtual-space engine is a modified copy of the `lib` module of
+[ISEKHON/VirtualApp](https://github.com/ISEKHON/VirtualApp) (based on asLody/VirtualApp and
+distributed by the fork under Apache-2.0; license copy in `virtualapp/LICENSE-APACHE-2.0`). The
+original asLody/VirtualApp repository does not contain a LICENSE file, so its upstream licensing is
+historically ambiguous; CalcVault relies on the fork's Apache-2.0 grant and documents this
+provenance in `NOTICE` and `virtualapp/README.md`.
+
+The bundled engine and native `libva++.so` also include components under other licenses: Cydia
+Substrate hook code (LGPL-3.0-or-later; license copy in `virtualapp/licenses/LGPL-3.0.txt`), MIT
+components (And64InlineHook, fake_dlfcn, FreeReflection), fbjni (BSD-style per its bundled source
+headers; current upstream Apache-2.0), Epic (Apache-2.0), HiddenApiBypass (Apache-2.0), relinker
+(Apache-2.0), and `me.weishu.exposed` artifacts from `android-hacker/exposed` (no LICENSE file in
+that repository; related VirtualXposed is GPL-3.0; Xposed module loading is disabled). See
+[NOTICE](https://github.com/maltsoup/calcvault/blob/main/NOTICE) for details.

@@ -1,11 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- No permissions are requested. CalcVault has no network capability and works fully offline. -->
+    <!--
+        Permissions are only for the optional virtual space (cloned apps) and the engine that
+        hosts it. The calculator, PIN and encrypted vault make no network calls themselves.
+
+        - INTERNET / ACCESS_NETWORK_STATE / ACCESS_WIFI_STATE: cloned apps run under this app's
+          UID and inherit its permissions, so apps that need the network only work when the host
+          declares these. The vault does not use the network.
+        - WAKE_LOCK: lets cloned apps use wake locks through the engine.
+        - FOREGROUND_SERVICE + FOREGROUND_SERVICE_DATA_SYNC: the engine keeps its :x service in
+          the foreground (declared as type "dataSync" in the engine manifest).
+        No dangerous runtime permissions (camera, microphone, location, contacts, storage, ...)
+        are requested, so cloned apps asking for those receive "denied".
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
+    <!-- Lets the "clone an installed app" picker see launchable apps on Android 11+. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
     <application
         android:name=".CalcVaultApplication"
         android:allowBackup="false"
+        tools:replace="android:allowBackup"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="true"
         android:fullBackupContent="false"
@@ -14,7 +42,13 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.CalcVault"
-        android:usesCleartextTraffic="false">
+        android:usesCleartextTraffic="true">
+
+        <!--
+            usesCleartextTraffic is enabled only so cloned apps running inside the virtual space
+            keep working with plain HTTP endpoints; the calculator and vault perform no network
+            I/O at all. See README.md ("Virtual space") for details.
+        -->
 
         <activity
             android:name=".MainActivity"
@@ -25,6 +59,29 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Xposed support is disabled in CalcVault; drop the exported logcat service that
+             exposed-core declares. -->
+        <service
+            android:name="me.weishu.exposed.LogcatService"
+            tools:node="remove" />
+
+        <!-- The engine starts these stubs with explicit in-app intents (same UID). The fork
+             declares them exported for standalone use, which would let any installed app open
+             engine/guest UI (ShortcutHandleActivity even accepts launch intents via extras).
+             Keep them private to CalcVault. -->
+        <activity
+            android:name="com.lody.virtual.client.stub.ShortcutHandleActivity"
+            android:exported="false"
+            tools:replace="android:exported" />
+        <activity
+            android:name="com.lody.virtual.client.stub.ChooserActivity"
+            android:exported="false"
+            tools:replace="android:exported" />
+        <activity
+            android:name="com.lody.virtual.client.stub.ResolverActivity"
+            android:exported="false"
+            tools:replace="android:exported" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

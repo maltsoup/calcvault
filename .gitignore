@@ -9,6 +9,8 @@
 .cxx/
 /local.properties
 /app/build/
+/virtualapp/build/
+.kotlin/
 
 # Signing material must never be committed
 /keystore/

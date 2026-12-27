@@ -16,7 +16,8 @@ to stay anonymous.
 
 | Version | Supported |
 |---|---|
-| 1.0.x | Yes |
+| 1.1.x | Yes (virtual space is experimental) |
+| 1.0.x | No |
 | Older | No |
 
 ## Scope and design summary
@@ -27,6 +28,7 @@ In scope:
 - Lock-screen/calculator-facade bypasses: unlocking without the PIN, surviving lockout, auto-lock
   failures, PIN disclosure in recents/screenshots, temp-file cleanup.
 - FileProvider URI exposure, backup/data-extraction leakage, unexpected permissions.
+- Vault-side changes that leak vault contents or bypass `FLAG_SECURE`/auto-lock.
 
 Out of scope / known limitations (documented in the README):
 - An attacker who knows the PIN can open the vault.
@@ -35,6 +37,15 @@ Out of scope / known limitations (documented in the README):
 - Flash storage does not guarantee physical erasure of deleted ciphertext.
 - The JVM does not provide formal memory-erasure guarantees; zeroization is best-effort.
 - Physical coercion or PIN reuse across services.
+- **Virtual space (experimental):** cloned-app data is *not* encrypted by the vault PIN, and the
+  VirtualApp engine is not a hardened security boundary against malicious apps. Bugs in the
+  third-party engine (hidden-API bypass, component/file-path remapping, foreground service, etc.)
+  should be reported upstream and are accepted here on a best-effort basis. Reports about cloned
+  apps refusing to run, crashing or lacking hardware permissions are expected limitations of this
+  beta, not vault security issues.
+- Manifest permissions `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `WAKE_LOCK`,
+  `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_DATA_SYNC` are deliberately declared for cloned
+  apps; network use by cloned apps is expected behaviour.
 
 ## Release verification
 

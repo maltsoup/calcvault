@@ -83,8 +83,9 @@ fun SettingsTab(repo: VaultRepository) {
             )
             NoteText(
                 "The vault locks automatically whenever the app goes to the background " +
-                    "(except while a system picker or an external viewer is open). Screenshots " +
-                    "and the recents preview are blocked while unlocked.",
+                    "(except while a system picker or an external viewer is open), including " +
+                    "when you open an app in the virtual space. Screenshots and the recents " +
+                    "preview are blocked while unlocked.",
             )
         }
 
@@ -133,6 +134,11 @@ fun SettingsTab(repo: VaultRepository) {
                 "Every file is encrypted separately with AES-256-GCM. Names, sizes, thumbnails " +
                     "and the index live in an encrypted index as well.",
             )
+            NoteText(
+                "These counts cover encrypted vault items only. Apps cloned into the virtual " +
+                    "space (Apps tab) are stored separately in this app's private storage and " +
+                    "are not encrypted by the vault PIN.",
+            )
         }
 
         SettingsSection(title = "About") {
@@ -142,12 +148,16 @@ fun SettingsTab(repo: VaultRepository) {
                 subtitle = "Open source · Apache-2.0",
             )
             NoteText(
-                "A working calculator with a private offline vault. No internet permission, " +
-                    "no ads, no analytics, no accounts.",
+                "A working calculator with an encrypted vault and an experimental virtual space " +
+                    "for cloned apps. No ads, no analytics, no accounts. The calculator and " +
+                    "vault make no network calls; the INTERNET permission exists only so apps " +
+                    "cloned into the virtual space can use the network.",
             )
             NoteText(
-                "Not affiliated with Google or with any “Calculator Vault” app. This release " +
-                    "does not hide other apps and does not run a virtual sandbox.",
+                "Not affiliated with Google or with any “Calculator Vault” app. The virtual " +
+                    "space uses the open-source VirtualApp engine (Apache-2.0); cloned apps " +
+                    "run under this app's identity and may not work on every Android version " +
+                    "or with every app.",
             )
         }
     }

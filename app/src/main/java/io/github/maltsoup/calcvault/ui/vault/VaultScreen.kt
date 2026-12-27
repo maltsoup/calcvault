@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
@@ -92,6 +93,7 @@ enum class VaultTab(val label: String, val icon: ImageVector) {
     PHOTOS("Photos", Icons.Rounded.PhotoLibrary),
     VIDEOS("Videos", Icons.Rounded.VideoLibrary),
     FILES("Files", Icons.Rounded.Folder),
+    APPS("Apps", Icons.Rounded.Apps),
     SETTINGS("Settings", Icons.Rounded.Settings),
 }
 
@@ -114,6 +116,7 @@ fun VaultScreen(
     var importing by remember { mutableStateOf(false) }
     var importDone by remember { mutableStateOf(0) }
     var importTotal by remember { mutableStateOf(0) }
+    var pendingApkUri by remember { mutableStateOf<Uri?>(null) }
 
     // Back from the vault locks it instead of leaving the app.
     BackHandler(enabled = true) { repository.lock() }
@@ -123,6 +126,14 @@ fun VaultScreen(
             snackbarHostState.currentSnackbarData?.dismiss()
             snackbarHostState.showSnackbar(text, duration = SnackbarDuration.Short)
         }
+    }
+
+    val virtualController = remember(repository) {
+        VirtualSpaceController(
+            context = context.applicationContext,
+            scope = scope,
+            notify = { message -> notify(message) },
+        )
     }
 
     fun importAll(uris: List<Uri>, type: VaultItemType) {
@@ -160,6 +171,16 @@ fun VaultScreen(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris -> importAll(uris, VaultItemType.FILE) }
 
+    val apkPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            pendingApkUri = uri
+        } else {
+            onCancelExternal()
+        }
+    }
+
     fun launchPicker(tab: VaultTab) {
         onRequestExternal()
         when (tab) {
@@ -170,6 +191,7 @@ fun VaultScreen(
                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
             )
             VaultTab.FILES -> filePicker.launch(arrayOf("*/*"))
+            VaultTab.APPS -> apkPicker.launch(arrayOf("*/*"))
             VaultTab.SETTINGS -> Unit
         }
     }
@@ -203,7 +225,7 @@ fun VaultScreen(
                     Column {
                         Text(selected.label, style = MaterialTheme.typography.titleLarge)
                         Text(
-                            text = "Encrypted · offline",
+                            text = if (selected == VaultTab.APPS) "Virtual space · cloned apps" else "Encrypted vault",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -241,6 +263,7 @@ fun VaultScreen(
                             when (selected) {
                                 VaultTab.PHOTOS -> "Add photos"
                                 VaultTab.VIDEOS -> "Add videos"
+                                VaultTab.APPS -> "Install APK"
                                 else -> "Add files"
                             }
                         )
@@ -273,6 +296,11 @@ fun VaultScreen(
                     repository = repository,
                     onOpen = { openExternally(it) },
                     onDelete = { pendingDelete = it },
+                )
+                VaultTab.APPS -> VirtualSpaceTab(
+                    controller = virtualController,
+                    installRequest = pendingApkUri,
+                    onInstallRequestHandled = { pendingApkUri = null },
                 )
                 VaultTab.SETTINGS -> SettingsTab(repository)
             }
