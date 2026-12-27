@@ -3,6 +3,7 @@ package io.github.maltsoup.calcvault.vault
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.Log
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -13,12 +14,12 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.Key
+import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.SecureRandom
 import java.security.spec.MGF1ParameterSpec
 import java.util.Base64
 import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.OAEPParameterSpec
@@ -70,11 +71,15 @@ object VaultCrypto {
     /** Creates the PIN, generates a random master key and returns it unlocked. */
     fun createPin(context: Context, pin: String): ByteArray? {
         if (!isValidPin(pin) || hasPin(context)) return null
-        return runCatching {
-            val master = ByteArray(KEY_BYTES).also(random::nextBytes)
+        val master = ByteArray(KEY_BYTES).also(random::nextBytes)
+        return try {
             writePin(context, pin, master)
             master
-        }.getOrNull()
+        } catch (e: Exception) {
+            wipe(master)
+            Log.w(LOG_TAG, "Could not create PIN", e)
+            null
+        }
     }
 
     /** Returns the master key when [pin] is correct, otherwise null. */
@@ -95,6 +100,9 @@ object VaultCrypto {
                 wipe(kek)
             }
         } catch (e: Exception) {
+            // Wrong PINs are handled above as AEADBadTagException. Anything reaching here is a
+            // Keystore or data error; keep a local (logcat-only) trace to aid debugging.
+            Log.w(LOG_TAG, "Could not unlock PIN payload", e)
             null
         }
     }
@@ -144,16 +152,16 @@ object VaultCrypto {
 
     fun vaultDir(context: Context): File = File(context.filesDir, "vault")
 
-    private fun deriveKek(pin: String, salt: ByteArray, iterations: Int): ByteArray {
+    /**
+     * PBKDF2-HMAC-SHA256. The caller takes ownership of the returned 32-byte array and wipes
+     * it after use — it must never be wiped here, because this is the same array that is
+     * returned (zeroing it would silently turn every PIN's KEK into 32 zero bytes).
+     */
+    internal fun deriveKek(pin: String, salt: ByteArray, iterations: Int): ByteArray {
         val spec = PBEKeySpec(pin.toCharArray(), salt, iterations, 256)
         try {
             val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-            val encoded = factory.generateSecret(spec).encoded
-            try {
-                return encoded
-            } finally {
-                wipe(encoded)
-            }
+            return factory.generateSecret(spec).encoded
         } finally {
             spec.clearPassword()
         }
@@ -193,35 +201,37 @@ object VaultCrypto {
         return data
     }
 
-    private fun ensureRsaKey(): KeyStore {
-        val ks = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        if (!ks.containsAlias(KEY_ALIAS)) {
-            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, KEYSTORE)
-            generator.init(
-                KeyGenParameterSpec.Builder(
-                    KEY_ALIAS,
-                    KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-                )
-                    .setKeySize(KEY_SIZE_BITS)
-                    .setDigests(KeyProperties.DIGEST_SHA256)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_OAEP)
-                    .setRandomizedEncryptionRequired(true)
-                    .build()
-            )
-            generator.generateKey()
-        }
-        return ks
+    private fun loadKeyStore(): KeyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
+
+    private fun ensureRsaKey() {
+        if (loadKeyStore().containsAlias(KEY_ALIAS)) return
+        val spec = KeyGenParameterSpec.Builder(
+            KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setKeySize(KEY_SIZE_BITS)
+            .setDigests(KeyProperties.DIGEST_SHA256)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_OAEP)
+            .setRandomizedEncryptionRequired(true)
+            .build()
+        // AndroidKeyStore registers KeyGenerator only for AES/HMAC/DES; RSA keys must be
+        // generated through KeyPairGenerator or the lookup throws NoSuchAlgorithmException.
+        val generator = KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA, KEYSTORE)
+        generator.initialize(spec)
+        generator.generateKeyPair()
     }
 
     private fun rsaCipher(mode: Int): Cipher {
-        val ks = if (mode == Cipher.ENCRYPT_MODE) ensureRsaKey() else KeyStore.getInstance(KEYSTORE).apply { load(null) }
+        if (mode == Cipher.ENCRYPT_MODE) ensureRsaKey()
+        val ks = loadKeyStore()
         if (!ks.containsAlias(KEY_ALIAS)) throw IOException("Keystore key missing")
         val key: Key = if (mode == Cipher.ENCRYPT_MODE) {
-            ks.getCertificate(KEY_ALIAS).publicKey
+            ks.getCertificate(KEY_ALIAS)?.publicKey ?: throw IOException("Keystore certificate missing")
         } else {
-            ks.getKey(KEY_ALIAS, null)
+            ks.getKey(KEY_ALIAS, null) ?: throw IOException("Keystore private key missing")
         }
         // Android Keystore implements OAEP with SHA-256 but MGF1-SHA-1 unless told otherwise.
+        // (The key is created with the default MGF1 digest, SHA-1, on every API level.)
         val spec = OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT)
         return Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding").apply {
             init(mode, key, spec)
@@ -308,4 +318,6 @@ object VaultCrypto {
     }
 
     fun wipe(bytes: ByteArray) = bytes.fill(0)
+
+    private const val LOG_TAG = "CalcVault"
 }

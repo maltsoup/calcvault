@@ -116,10 +116,10 @@ PIN-wrapped blob ──RSA-2048 OAEP-SHA256 with Android Keystore key (non-expor
 - **Not an app hider, launcher, or virtual sandbox.** This v1 does not hide other apps, run a
   VirtualApp-style container, or include a private browser. The description of the style of app
   that inspired this project is not a claim of feature parity.
-- **No on-device run was performed in the build environment** (no emulator/device available there).
-  Verification is: 19 passing JVM unit tests (expression engine, PIN lockout, calculator helpers),
-  successful R8 release build, and `apksigner` verification. Please report anything that misbehaves
-  on real hardware via GitHub Issues.
+- **No on-device run was performed by the build environment** (no emulator/device available there).
+  Verification is: 24 passing JVM unit tests (expression engine, PIN lockout, calculator helpers,
+  vault crypto), successful R8 release build, and `apksigner` verification. Please report anything
+  that misbehaves on real hardware via GitHub Issues.
 - **PIN only** — no biometrics, no duress PIN, no secure export/backup in v1. A forgotten PIN
   cannot be recovered.
 - **Flash storage** does not guarantee physical erasure of deleted ciphertext; deleting an item
