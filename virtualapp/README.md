@@ -64,8 +64,35 @@ not included. Changes made for CalcVault:
    activities `ShortcutHandleActivity`, `ChooserActivity` and `ResolverActivity` to
    `android:exported="false"` (they are launched with explicit in-app intents, so only CalcVault
    should be able to start them).
+7. **Activity-launch compatibility (black-screen fixes)** —
+   - `src/main/java/android/app/ClientTransactionHandler.java` is a compile-time AOSP-derived stub
+     expanded to the union of every abstract/concrete method declared by Android 9 through Android
+     16 (API 28–36), with exact binary parameter types.
+   - `src/main/java/android/app/TransactionHandlerProxy.java` overrides every overload with exact
+     descriptors and delegates to the original `ActivityThread` handler (including concrete
+     `scheduleTransaction`, `executeTransaction` and `isExecutingLocalTransaction`, splash-screen
+     and `PictureInPictureUiState` callbacks, window-context callbacks, relaunch/`reportRelaunch`
+     overloads). `launchActivity` reports preparation/launch failures to the host callback via
+     `VClientImpl.notifyLaunchFailed(...)`.
+   - New hidden-class stubs: `android/window/ActivityWindowInfo.java`,
+     `android/window/WindowContextInfo.java`, and
+     `android/window/SplashScreenView$SplashScreenViewParcelable.java`.
+   - `mirror/mirror/android/security/net/config/NetworkSecurityConfigProvider.java` plus an explicit
+     `handleNewApplication(mInitialApplication)` call in `VClientImpl.bindApplicationNoCheck` on
+     API 30+ (wrapped defensively) refresh Android's hidden network-security configuration for each
+     bound guest app so `TrustManagerFactory` can initialise in network-using clones.
+   - `VClientImpl` stores the launch callback from the intent (`setUiCallbackFromIntent`),
+     `AppInstrumentation` reports activity-creation crashes with a reason, and
+     `IUiCallback.aidl` gains `onOpenFailedWithReason(packageName, userId, reason)`.
+   - `TransactionHandlerStub` still swaps `TransactionExecutor.mTransactionHandler` for the proxy;
+     API 26/27 continue to use `HCallbackStub`.
+   - The JVM test `ClientTransactionHandlerSignaturesTest` in the app module asserts the exact
+     API 28–36 descriptor union, that the stub declares exactly those methods, and that the proxy
+     concretely overrides all of them.
 
-No Java/Kotlin source files other than `DaemonService.java` were modified.
+   Modified Java/AIDL files beyond `DaemonService.java`: `ClientTransactionHandler.java`,
+   `TransactionHandlerProxy.java`, `VClientImpl.java`, `AppInstrumentation.java`,
+   `TransactionHandlerStub.java`, `IUiCallback.aidl`, plus the new mirror/stub files listed above.
 
 ## Thread-safety / behaviour notes
 

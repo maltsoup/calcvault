@@ -17,11 +17,15 @@ import com.lody.virtual.client.core.InstallStrategy
 import com.lody.virtual.client.core.VirtualCore
 import com.lody.virtual.client.ipc.VActivityManager
 import com.lody.virtual.remote.InstalledAppInfo
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.FileOutputStream
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** One app installed inside CalcVault's virtual space. */
 data class VaultApp(
@@ -281,16 +285,82 @@ object VirtualSpace {
         }
     }
 
+    private sealed interface LaunchSignal {
+        data object Opened : LaunchSignal
+        data class Failed(val message: String) : LaunchSignal
+        data object TimedOut : LaunchSignal
+    }
+
     /**
-     * Resolves and launches a cloned app. Returns null on success, or a short message
-     * explaining why it could not be started.
+     * Resolves and launches a cloned app.
+     *
+     * Registers a UI callback before starting the guest so failures raised while the guest
+     * process is starting are reported instead of leaving the user on a blank screen. Waits a
+     * short while for the guest's first activity to resume. Returns null once the launch has
+     * succeeded (or is still in progress), or a short message explaining why it failed.
+     * A failure reported after the wait is handed to [onLateFailure].
      */
-    suspend fun launchApp(packageName: String): String? {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    suspend fun launchApp(
+        packageName: String,
+        onLateFailure: (String) -> Unit = {},
+    ): String? {
         if (!engineStarted) return ENGINE_UNAVAILABLE
         val intent = launchIntent(packageName)
             ?: return "No launchable screen found for this app"
-        return if (startVirtualApp(intent)) null else "The virtual space could not start this app"
+
+        val signal = CompletableDeferred<LaunchSignal>()
+        val lateNotified = AtomicBoolean(false)
+        fun deliver(value: LaunchSignal) {
+            if (!signal.complete(value)) {
+                val alreadyTimedOut = signal.getCompleted() === LaunchSignal.TimedOut
+                if (alreadyTimedOut && value is LaunchSignal.Failed &&
+                    lateNotified.compareAndSet(false, true)
+                ) {
+                    onLateFailure(value.message)
+                }
+            }
+        }
+
+        val callback = object : VirtualCore.UiCallback() {
+            override fun onAppOpened(packageName: String?, userId: Int) {
+                deliver(LaunchSignal.Opened)
+            }
+
+            override fun onOpenFailed(packageName: String?, userId: Int) {
+                deliver(LaunchSignal.Failed("The cloned app could not open"))
+            }
+
+            override fun onOpenFailedWithReason(packageName: String?, userId: Int, reason: String?) {
+                deliver(
+                    LaunchSignal.Failed(
+                        reason?.takeIf { it.isNotBlank() } ?: "The cloned app could not open"
+                    )
+                )
+            }
+        }
+        try {
+            VirtualCore.get().setUiCallback(intent, callback)
+        } catch (t: Throwable) {
+            Log.w(TAG, "Could not attach launch callback", t)
+        }
+
+        if (!startVirtualApp(intent)) return "The virtual space could not start this app"
+
+        val outcome: LaunchSignal = withTimeoutOrNull(LAUNCH_CALLBACK_WAIT_MS) {
+            signal.await()
+        } ?: if (!signal.complete(LaunchSignal.TimedOut)) {
+            signal.getCompleted()
+        } else {
+            LaunchSignal.TimedOut
+        }
+        return when (outcome) {
+            LaunchSignal.Opened, LaunchSignal.TimedOut -> null
+            is LaunchSignal.Failed -> outcome.message
+        }
     }
+
+    private const val LAUNCH_CALLBACK_WAIT_MS = 12_000L
 
     // ---------------------------------------------------------------------------------------------
     // Icons

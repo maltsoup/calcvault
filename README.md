@@ -5,8 +5,10 @@ plus an **experimental virtual space** for cloning and running other Android app
 
 CalcVault is an original, open-source Android app written in Kotlin with Jetpack Compose and Material 3.
 It is designed to look and feel like a modern calculator app; type your PIN and press `=` to open the
-private vault behind it. Vault contents stay on your device and are encrypted at rest. There are no
-accounts, no ads, no analytics and no tracking.
+private space behind it. Unlocking lands on an original launcher-style **Home** page with a clock,
+a vault overview, your cloned-app grid and a picker for home launchers installed on your phone (such
+as Lawnchair, if you have installed it). Vault contents stay on your device and are encrypted at rest.
+There are no accounts, no ads, no analytics and no tracking.
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/maltsoup/calcvault)](https://github.com/maltsoup/calcvault/releases/latest)
@@ -29,12 +31,24 @@ accounts, no ads, no analytics and no tracking.
 - Adaptive launcher icon with a monochrome layer for themed icons; the launcher label is `Calculator`.
 
 ### Vault (unlocked by PIN + `=`)
+- **Home** (default landing page): greeting/clock, vault counts for Photos/Videos/Files, a grid of
+  cloned apps (tap to launch), and a **Launcher** section. The bottom navigation still opens the
+  Photos, Videos, Files, Apps and Settings tabs; the Home button in the top bar (or Back from a tab)
+  returns to Home.
+- **Launcher picker**: lists home launchers already installed on the phone (detected through the
+  `HOME` intent, for example Lawnchair when you install it separately). You can pick a preferred
+  launcher, open it with **Open**, or jump to Android's default-home screen with **Default home
+  settings**. If Lawnchair is not installed, an optional **Get Lawnchair** button opens its GitHub
+  releases page in your browser. CalcVault does not bundle or modify Lawnchair. Opening another
+  launcher leaves Calculator, so the vault locks automatically; the chosen launcher package name is
+  stored in app-private preferences.
 - **Photos**: encrypted grid of thumbnails, zoomable full-screen viewer (pinch/double-tap).
 - **Videos**: encrypted grid with thumbnails and duration, in-app player.
 - **Files**: encrypted list; open documents in another app via a temporary FileProvider copy.
-- **Settings**: change PIN, lock now, theme mode, storage statistics, app info.
-- **Locking**: back button, lock icon, or leaving the app (except while a system picker or an
-  external viewer is open) locks immediately and wipes the key from memory.
+- **Settings**: change PIN, lock now, theme mode, home launcher, storage statistics, app info.
+- **Locking**: Back from a vault tab returns to Home; Back on Home, the lock icon, or leaving the
+  app (except while a system picker or an external viewer is open) locks immediately and wipes the
+  key from memory.
 
 ### Virtual space (experimental, Apps tab)
 - **Clone apps from the phone** — lists launchable apps and copies the chosen app (base APK and
@@ -43,14 +57,24 @@ accounts, no ads, no analytics and no tracking.
 - **Install an APK file** — the “Install APK” button opens the system file picker and installs a
   standalone APK into the virtual space. (Split-APK bundles picked as a single file are not
   supported; clone those from the phone instead.)
-- **Run cloned apps** — tap a cloned app to launch it in the virtual space. Calculator goes to the
-  background, so the vault **locks automatically**; returning to Calculator requires the PIN again.
+- **Run cloned apps** — tap a cloned app on Home or in the Apps tab to launch it in the virtual
+  space. Calculator goes to the background, so the vault **locks automatically**; returning to
+  Calculator requires the PIN again. Launch failures are reported back to the app and shown in a
+  snackbar (with a short reason where available) instead of leaving a silent blank screen.
 - **Remove cloned apps** — the trash button deletes the virtual copy and its data inside the
   virtual space. The app installed on the phone and its data are not touched.
 - **Engine** — powered by a patched fork of [VirtualApp](https://github.com/ISEKHON/VirtualApp)
   (based on asLody/VirtualApp; Xposed support disabled). Cloned apps run under CalcVault's UID
   with the engine remapping file paths, package lookups and Android components to per-clone data
   directories in CalcVault's private storage.
+- **Black-screen launch fixes (v1.1.1)** — the activity transaction proxy now implements the full
+  union of hidden `ClientTransactionHandler` overloads for API 28–36 with exact binary parameter
+  types (including splash-screen, picture-in-picture, window-context and relaunch callbacks), and a
+  JVM test locks those signatures down. The guest process also refreshes Android's hidden
+  `NetworkSecurityConfigProvider` after binding an application (API 30+), which avoids
+  `TrustManagerFactory` failures in network-using cloned apps. These fixes are based on AOSP
+  signatures and runtime logs from similar VirtualApp forks; they have **not** been verified on a
+  real device in this build — see the reality check and report logs if a cloned app still fails.
 
 **Virtual space reality check (read before relying on it):**
 - It is **experimental**. The upstream fork targets Android 5–14 and explicitly warns that it is
@@ -83,15 +107,19 @@ accounts, no ads, no analytics and no tracking.
     process in the foreground while hosting cloned apps.
   - AndroidX adds the signature-level `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`.
   There are **no dangerous runtime permissions** and no runtime permission prompts.
-- **Package visibility**: a `<queries>` entry for launcher intents lets the clone picker list
-  launchable apps; `QUERY_ALL_PACKAGES` is not requested.
+- **Package visibility**: `<queries>` entries for `MAIN`/`LAUNCHER` and `MAIN`/`HOME` intents let
+  the clone picker list launchable apps and let the Home page list installed home launchers;
+  `QUERY_ALL_PACKAGES` is not requested. The launcher list and preferred launcher package stay on
+  the device (the preference is stored in app-private SharedPreferences, outside the encrypted
+  vault).
 - Backups and device transfer are disabled; vault data and cloned-app data never leave the app's
   private storage except as described below.
 - System photo picker and Storage Access Framework are used for adding/opening vault content and
   picking APK files, so storage permissions are never requested.
 - **What leaves the app:** files you explicitly open in another app (via a temporary read-only
-  `FileProvider` URI), the APK file you choose to install into the virtual space, and whatever
-  cloned apps themselves send over the network.
+  `FileProvider` URI), the APK file you choose to install into the virtual space, whatever cloned
+  apps themselves send over the network, the launcher or system Home settings screen you explicitly
+  open, and (only when you tap **Get Lawnchair**) the Lawnchair releases web page in your browser.
 
 ---
 
@@ -115,15 +143,21 @@ this repository's Releases, verify the hash and signer.
 ## How to use
 
 1. **First launch** — create a 4–8 digit PIN (not starting with 0). It is entered twice. The vault
-   opens immediately after setup.
-2. **Later** — the app opens as a normal calculator. Type your PIN and press `=`.
-3. **Locking** — press the lock icon in the top bar, press Back in the vault, or leave the app
-   (including launching a cloned app). The next time Calculator is shown, it is locked.
+   opens to the Home page immediately after setup.
+2. **Later** — the app opens as a normal calculator. Type your PIN and press `=`. The vault opens
+   on the **Home** page; use the bottom tabs for Photos, Videos, Files, Apps and Settings.
+3. **Locking** — press the lock icon in the top bar, press Back on Home (Back in a tab returns to
+   Home first), or leave the app (including launching a cloned app or another launcher). The next
+   time Calculator is shown, it is locked.
 4. **Wrong PIN** — after 5 wrong PINs the keypad refuses PIN attempts for 30 seconds (persisted
    across restarts). Other calculations still work.
-5. **Virtual space** — open the vault, switch to the **Apps** tab, tap an app from the phone list
-   to clone it (or **Install APK** to pick an APK file), then tap the cloned app to launch it.
-   Use the trash icon on a cloned app to remove its virtual copy and data.
+5. **Virtual space** — open the **Apps** tab, tap an app from the phone list to clone it (or
+   **Install APK** to pick an APK file), then tap the cloned app on Home or in the Apps tab to
+   launch it. Use the trash icon on a cloned app to remove its virtual copy and data.
+6. **Home launcher** — on Home (or in Settings), the Launcher card lists launchers installed on
+   your phone. Select one, tap **Open** to launch it, or tap **Default home settings** to choose
+   your phone's default home app. If Lawnchair is not installed, tap **Get Lawnchair** to open its
+   releases page in a browser; install it separately, then return to pick it here.
 
 > **PIN rule on the calculator:** while the vault is locked, pressing `=` on a *bare 4–8 digit
 > number* is a PIN attempt. That is the unlock gesture, so a plain 4–8 digit number cannot be
@@ -179,22 +213,33 @@ PIN-wrapped blob ──RSA-2048 OAEP-SHA256 with Android Keystore key (non-expor
   treated as a secure sandbox for untrusted or malicious apps.
 
 ### Honest limitations (read this)
-- **The virtual space is experimental and unverified on real hardware by this build.** No device
-  or emulator run was performed for v1.1.0 (emulators were intentionally avoided because of low
-  RAM, and no physical device is attached), so the engine's runtime behaviour (cloning, launching,
-  split APKs, hidden-API bypass on Android 15/16, foreground service limits) has not been exercised
-  end-to-end. Verification was: compilation, 24 passing JVM unit tests (expression engine, PIN
-  lockout, calculator helpers, vault crypto), a release build, merged-manifest inspection,
-  `zipalign` and `apksigner` verification. Please report device results via GitHub Issues.
-- **Not a system-level app hider.** Cloning an app does not hide or uninstall the copy on your
-  phone, does not hide CalcVault itself beyond its `Calculator` label/icon, and does not stop
-  Android recents or notifications from showing cloned apps. The original app on the phone stays
-  installed and visible.
+- **The virtual space, Home page and launcher picker are unverified on real hardware by this
+  build.** No device or emulator run was performed for v1.1.1 (emulators were intentionally avoided
+  because of low RAM, and no physical device is attached), so runtime behaviour (cloning, launching
+  apps such as ChatGPT/Discord, the black-screen fixes, split APKs, hidden-API bypass on Android
+  15/16, foreground service limits, guest icons and launcher launching) has not been exercised
+  end-to-end. Verification was: compilation, **28 passing JVM unit tests** (expression engine, PIN
+  lockout, calculator helpers, vault crypto, and `ClientTransactionHandler` API 28–36 binary
+  signatures/proxy overrides), a release build, merged-manifest inspection, `zipalign` and
+  `apksigner` verification. Please report device results via GitHub Issues.
+- **Not a system-level app hider or a full launcher replacement.** Cloning an app does not hide or
+  uninstall the copy on your phone, does not hide CalcVault itself beyond its `Calculator`
+  label/icon, and does not stop Android recents or notifications from showing cloned apps. The
+  original app on the phone stays installed and visible. The built-in Home page is a vault
+  dashboard, not a replacement Android launcher; CalcVault does not bundle Lawnchair and cannot set
+  another app as your default home without Android's Home settings screen. CalcVault also does not
+  provide Google Play Store, Google Play services or Google account sign-in inside the virtual
+  space.
 - **Cloned apps may fail.** Engine limitations include: no dangerous runtime permissions granted
   (camera, microphone, location, contacts, storage, etc.), no per-app network blocking, no GMS
   installation, fake/fallback signatures on some Android versions, SELinux denials, scoped-storage
-  quirks, and Android 15+ foreground-service restrictions. Apps with root/emulator/tamper checks
-  or Play Integrity requirements will usually refuse to run.
+  quirks, and Android 15+ foreground-service restrictions. Apps with root/emulator/tamper checks,
+  Play Integrity requirements or Google sign-in/purchases (for example parts of ChatGPT, Discord,
+  or anything bought through Google Play) will usually refuse to run or crash. If a cloned app still
+  opens to a black screen, please capture `adb logcat` lines for `CalcVault`,
+  `TransactionHandlerProxy`, `TransactionHandlerStub`, `HCallbackStub`, `ActivityTaskManager`,
+  `AndroidRuntime`, `VirtualCore` and `Background activity launch` around the launch and open an
+  issue with your Android version and device model.
 - **PIN only** — no biometrics, no duress PIN, no secure export/backup. A forgotten PIN cannot be
   recovered.
 - **Flash storage** does not guarantee physical erasure of deleted ciphertext or deleted virtual
@@ -252,6 +297,15 @@ intentionally **not** minified/shrunk (R8/obfuscation can break VirtualApp's ref
 manifest-stub lookups); the APK is larger than v1.0.x as a result.
 Full steps and verification commands are in [RELEASING.md](RELEASING.md).
 
+### About Lawnchair
+
+CalcVault does **not** include Lawnchair or any other launcher code, resources or icons. The
+Launcher section only asks Android for apps that declare a `HOME` activity (using the `<queries>`
+entry in the manifest), shows their own icons and labels, and starts the package you choose when
+you tap **Open**. Lawnchair is a separate open-source project distributed under its own license;
+install it from its own release channel if you want to use it. The optional **Get Lawnchair**
+button opens `https://github.com/LawnchairLauncher/lawnchair/releases/latest` in your browser.
+
 ### Tech stack
 
 | Piece | Choice |
@@ -274,14 +328,17 @@ app/src/main/java/io/github/maltsoup/calcvault/
   vault/VaultCrypto.kt         # PIN/Keystore key wrapping + streaming AES-GCM
   vault/VaultRepository.kt     # session, encrypted index, import/thumbnails/temp files
   vault/PinThrottle.kt         # pure brute-force throttle
-  virtual/VirtualSpace.kt      # clone/install/list/launch/remove + guest icon/label loading
+  virtual/VirtualSpace.kt      # clone/install/list/launch/remove + guest icon/label loading + launch feedback
+  virtual/Launchers.kt         # installed HOME-launcher discovery/launch + default-home settings
   ui/CalculatorScreen.kt       # calculator facade, PIN setup, history
-  ui/vault/VaultScreen.kt      # tabs, pickers, grids, file list
+  ui/vault/VaultScreen.kt      # Home landing page + tabs, pickers, grids, file list
+  ui/vault/HomeTab.kt          # launcher-style home page (clock, vault summary, cloned-app grid)
+  ui/vault/LauncherSection.kt  # launcher picker card shared by Home and Settings
   ui/vault/VirtualSpaceTab.kt  # Apps tab UI + controller
   ui/vault/Viewers.kt          # encrypted photo viewer + video player
-  ui/vault/SettingsTab.kt      # settings, change PIN, stats
+  ui/vault/SettingsTab.kt      # settings, change PIN, stats, launcher
   ui/theme/Theme.kt            # Material You + fallback palette
-app/src/test/java/...          # engine, throttle and helper tests
+app/src/test/java/...          # engine, throttle, helper, vault and transaction-handler signature tests
 virtualapp/                    # patched VirtualApp library module (see its README.md)
 scripts/                       # keystore generator, VirtualApp native rebuild script
 ```

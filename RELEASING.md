@@ -55,7 +55,8 @@ Expected:
 - Manifest permissions are exactly: `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`,
   `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, plus the AndroidX-generated
   signature-level `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. No dangerous runtime permissions.
-- `<queries>` contains a single `MAIN`/`LAUNCHER` intent entry (no `QUERY_ALL_PACKAGES`).
+- `<queries>` contains `MAIN`/`LAUNCHER` and `MAIN`/`HOME` intent entries (for cloning phone apps
+  and listing installed home launchers; no `QUERY_ALL_PACKAGES`).
 - `allowBackup=false`, `fullBackupContent=false`, `usesCleartextTraffic=true` (needed so cloned
   apps’ plain HTTP still works; vault/calculator code has no network I/O).
 - `me.weishu.exposed.LogcatService` is absent (removed with `tools:node="remove"`).

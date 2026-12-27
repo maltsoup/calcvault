@@ -193,10 +193,17 @@ public final class AppInstrumentation extends InstrumentationDelegate implements
         IUiCallback callback = VirtualCore.getUiCallback(intent);
         if (callback != null) {
             try {
+                String pkg = VClientImpl.get().getCurrentPackage();
+                int userId = VUserHandle.myUserId();
                 if (success) {
-                    callback.onAppOpened(VClientImpl.get().getCurrentPackage(), VUserHandle.myUserId());
+                    callback.onAppOpened(pkg, userId);
                 } else {
-                    callback.onOpenFailed(VClientImpl.get().getCurrentPackage(), VUserHandle.myUserId());
+                    try {
+                        callback.onOpenFailedWithReason(pkg, userId,
+                                "The cloned app crashed while opening");
+                    } catch (Throwable ignored) {
+                        callback.onOpenFailed(pkg, userId);
+                    }
                 }
             } catch (RemoteException e) {
                 e.printStackTrace();

@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.maltsoup.calcvault.virtual.PhoneApp
 import io.github.maltsoup.calcvault.virtual.VaultApp
@@ -212,9 +213,14 @@ class VirtualSpaceController(
         if (busyText != null || launchingPackage != null) return
         launchingPackage = app.packageName
         scope.launch {
-            val error = VirtualSpace.launchApp(app.packageName)
-            launchingPackage = null
-            if (error != null) notify(error)
+            try {
+                val error = VirtualSpace.launchApp(app.packageName) { lateError ->
+                    notify(lateError)
+                }
+                if (error != null) notify(error)
+            } finally {
+                launchingPackage = null
+            }
         }
     }
 }
@@ -494,7 +500,7 @@ private fun PhoneAppRow(
 }
 
 @Composable
-private fun AppIcon(packageName: String, virtualApp: Boolean) {
+internal fun AppIcon(packageName: String, virtualApp: Boolean, size: Dp = 44.dp) {
     val context = LocalContext.current
     val bitmap by produceState<ImageBitmap?>(
         initialValue = VirtualSpace.cachedIcon(packageName, virtualApp),
@@ -505,8 +511,8 @@ private fun AppIcon(packageName: String, virtualApp: Boolean) {
     }
     Box(
         modifier = Modifier
-            .size(44.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .size(size)
+            .clip(RoundedCornerShape(size * 0.28f))
             .background(MaterialTheme.colorScheme.secondaryContainer),
         contentAlignment = Alignment.Center,
     ) {

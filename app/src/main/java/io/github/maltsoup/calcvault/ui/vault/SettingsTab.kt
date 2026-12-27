@@ -52,7 +52,7 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun SettingsTab(repo: VaultRepository) {
+fun SettingsTab(repo: VaultRepository, onNotify: (String) -> Unit = {}) {
     var showChangePin by remember { mutableStateOf(false) }
 
     val photos = repo.items.count { it.type == VaultItemType.IMAGE }
@@ -121,6 +121,8 @@ fun SettingsTab(repo: VaultRepository) {
             )
         }
 
+        LauncherSection(onNotify = onNotify)
+
         SettingsSection(title = "Storage") {
             SettingsRow(
                 icon = Icons.Rounded.Storage,
@@ -148,16 +150,20 @@ fun SettingsTab(repo: VaultRepository) {
                 subtitle = "Open source · Apache-2.0",
             )
             NoteText(
-                "A working calculator with an encrypted vault and an experimental virtual space " +
-                    "for cloned apps. No ads, no analytics, no accounts. The calculator and " +
-                    "vault make no network calls; the INTERNET permission exists only so apps " +
-                    "cloned into the virtual space can use the network.",
+                "A working calculator with an encrypted vault, a home page and an experimental " +
+                    "virtual space for cloned apps. No ads, no analytics, no accounts. The " +
+                    "calculator and vault make no network calls; the INTERNET permission exists " +
+                    "only so apps cloned into the virtual space can use the network. Launcher " +
+                    "apps and the optional Lawnchair link open in other apps only when you tap " +
+                    "them.",
             )
             NoteText(
-                "Not affiliated with Google or with any “Calculator Vault” app. The virtual " +
-                    "space uses the open-source VirtualApp engine (Apache-2.0); cloned apps " +
-                    "run under this app's identity and may not work on every Android version " +
-                    "or with every app.",
+                "Not affiliated with Google, Lawnchair or with any “Calculator Vault” app. " +
+                    "Lawnchair is a separate launcher app that CalcVault can list and open when " +
+                    "you have installed it; CalcVault does not include it. The virtual space " +
+                    "uses the open-source VirtualApp engine (Apache-2.0); cloned apps run under " +
+                    "this app's identity and may not work on every Android version or with every " +
+                    "app.",
             )
         }
     }

@@ -73,6 +73,7 @@ import mirror.android.content.ContentProviderHolderOreo;
 import mirror.android.providers.Settings;
 import mirror.android.renderscript.RenderScriptCacheDir;
 import mirror.android.security.net.config.ApplicationConfig;
+import mirror.android.security.net.config.NetworkSecurityConfigProvider;
 import mirror.android.view.HardwareRenderer;
 import mirror.android.view.RenderScript;
 import mirror.android.view.ThreadedRenderer;
@@ -242,8 +243,47 @@ public final class VClientImpl extends IVClient.Stub {
     }
 
     public void bindApplicationForActivity(final String packageName, final String processName, final Intent intent) {
-        mUiCallback = VirtualCore.getUiCallback(intent);
+        setUiCallbackFromIntent(intent);
         bindApplication(packageName, processName);
+    }
+
+    /** Remembers the launch callback carried by a guest launch intent, if any. */
+    public void setUiCallbackFromIntent(Intent intent) {
+        mUiCallback = VirtualCore.getUiCallback(intent);
+    }
+
+    /**
+     * Reports a launch failure with a user-presentable reason to the host UI. Safe to call from
+     * any thread and when no callback was registered.
+     */
+    public void notifyLaunchFailed(String reason) {
+        if (reason == null || reason.trim().isEmpty()) {
+            reason = "The cloned app could not open";
+        }
+        VLog.e(TAG, "Virtual app launch failed: " + reason);
+        IUiCallback callback = mUiCallback;
+        if (callback == null) {
+            return;
+        }
+        String pkg = null;
+        try {
+            pkg = getCurrentPackage();
+        } catch (Throwable ignored) {
+        }
+        int userId = 0;
+        try {
+            userId = VUserHandle.myUserId();
+        } catch (Throwable ignored) {
+        }
+        try {
+            callback.onOpenFailedWithReason(pkg, userId, reason);
+        } catch (Throwable e) {
+            VLog.w(TAG, "Failed to deliver launch failure to host", e);
+            try {
+                callback.onOpenFailed(pkg, userId);
+            } catch (Throwable ignored) {
+            }
+        }
     }
 
     public void bindApplication(final String packageName, final String processName) {
@@ -418,6 +458,18 @@ public final class VClientImpl extends IVClient.Stub {
         if (Build.VERSION.SDK_INT >= 30)
             ApplicationConfig.setDefaultInstance.call(new Object[] { null });
         mInitialApplication = LoadedApk.makeApplication.call(data.info, false, null);
+        if (Build.VERSION.SDK_INT >= 30 && mInitialApplication != null) {
+            // ActivityThread normally refreshes the process-wide network security configuration
+            // when binding an application. Virtual binding bypasses that path; renew it for the
+            // guest so TrustManagerFactory and per-app network security configs work.
+            try {
+                if (NetworkSecurityConfigProvider.handleNewApplication != null) {
+                    NetworkSecurityConfigProvider.handleNewApplication.call(mInitialApplication);
+                }
+            } catch (Throwable e) {
+                VLog.w(TAG, "Failed to refresh network security configuration for " + packageName, e);
+            }
+        }
 
         // ExposedBridge.patchAppClassLoader(context);
 
@@ -468,12 +520,7 @@ public final class VClientImpl extends IVClient.Stub {
         } catch (Exception e) {
             if (!mInstrumentation.onException(mInitialApplication, e)) {
                 // 1. tell ui that do not need wait use now.
-                if (mUiCallback != null) {
-                    try {
-                        mUiCallback.onOpenFailed(packageName, VUserHandle.myUserId());
-                    } catch (RemoteException ignored) {
-                    }
-                }
+                notifyLaunchFailed("The cloned app crashed while starting");
                 // 2. tell vams that launch finish.
                 VActivityManager.get().appDoneExecuting();
 

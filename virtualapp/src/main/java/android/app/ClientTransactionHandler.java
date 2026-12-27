@@ -23,297 +23,338 @@ import android.content.pm.ApplicationInfo;
 import android.content.res.CompatibilityInfo;
 import android.content.res.Configuration;
 import android.os.IBinder;
-import android.os.Parcelable;
 import android.util.MergedConfiguration;
 import android.view.DisplayAdjustments;
+import android.view.SurfaceControl;
+import android.window.ActivityWindowInfo;
+import android.window.SplashScreenView$SplashScreenViewParcelable;
+import android.window.WindowContextInfo;
 
 import java.util.List;
 import java.util.Map;
 
-import mirror.com.android.internal.content.ReferrerIntent;
-
 /**
- * Defines operations that a {@link ClientTransaction} or its items
- * can perform on client.
- * @hide
+ * Compile-time stub of the hidden framework class {@code android.app.ClientTransactionHandler}.
+ *
+ * <p>At runtime the platform's boot-classpath class shadows this stub. The methods below are the
+ * <b>union</b> of every abstract method and relevant concrete method declared by AOSP Android 9
+ * through Android 16 (API 28-36). {@link TransactionHandlerProxy} implements every overload with
+ * the exact binary parameter types so the runtime's virtual dispatch always finds an override,
+ * regardless of which Android release the device runs. Extra overloads that the running platform
+ * does not declare are harmless.</p>
+ *
+ * <p>Do not change a parameter type to a supertype (for example {@code Parcelable}) or replace one
+ * with {@code Object}: descriptors must match the framework exactly or the proxy will appear to
+ * lack an implementation and the framework throws {@code AbstractMethodError} on activity launch.
+ * See {@code ClientTransactionHandlerSignaturesTest}.</p>
  */
 public abstract class ClientTransactionHandler {
 
-    // Schedule phase related logic and handlers.
-    /** Prepare and schedule transaction for execution. */
-    void scheduleTransaction(ClientTransaction transaction) {
+    // ---------------------------------------------------------------------------------------------
+    // Concrete methods (the proxy overrides these to delegate to the original ActivityThread).
+    // ---------------------------------------------------------------------------------------------
 
+    /** Prepare and schedule transaction for execution. Package-private in the framework. */
+    void scheduleTransaction(ClientTransaction transaction) {
     }
+
     /**
-     * Execute transaction immediately without scheduling it. This is used for local requests, so
-     * it will also recycle the transaction.
+     * Execute transaction immediately without scheduling it. Used for local requests, including
+     * activity relaunches, and must delegate to the original handler.
      */
     public void executeTransaction(ClientTransaction transaction) {
     }
 
-    /**
-     * Get the {@link TransactionExecutor} that will be performing lifecycle transitions and
-     * callbacks for activities.
-     */
+    /** API 34+. Returns whether the currently executing transaction is a local request. */
+    public boolean isExecutingLocalTransaction() {
+        return false;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Abstract methods: union of Android 9 (API 28) through Android 16 (API 36).
+    // ---------------------------------------------------------------------------------------------
+
     abstract TransactionExecutor getTransactionExecutor();
+
     abstract void sendMessage(int what, Object obj);
-    // Prepare phase related logic and handlers. Methods that inform about about pending changes or
-    // do other internal bookkeeping.
-    /** Set pending config in case it will be updated by other transaction item. */
+
+    /** API 29+. */
+    public abstract Activity getActivity(IBinder token);
+
     public abstract void updatePendingConfiguration(Configuration config);
-    /** Set current process state. */
+
     public abstract void updateProcessState(int processState, boolean fromIpc);
-    // Execute phase related logic and handlers. Methods here execute actual lifecycle transactions
-    // and deliver callbacks.
-    /** Destroy the activity. */
+
+    /** API 33+ (Android 13); existed briefly on some branches. Harmless on all versions. */
+    public abstract void countLaunchingActivities(int num);
+
+    /** API 29+. Raw Map: erased descriptor is {@code ()Ljava/util/Map;} on every release. */
+    public abstract Map getActivitiesToBeDestroyed();
+
+    // --- Destroy ---------------------------------------------------------------------------------
+
+    /** API 28-30. */
     public abstract void handleDestroyActivity(IBinder token, boolean finishing, int configChanges,
             boolean getNonConfigInstance, String reason);
-    /** Pause the activity. */
+
+    /** API 31-34. */
+    public abstract void handleDestroyActivity(ActivityThread.ActivityClientRecord r,
+            boolean finishing, int configChanges, boolean getNonConfigInstance, String reason);
+
+    /** API 35-36 (configChanges removed). */
+    public abstract void handleDestroyActivity(ActivityThread.ActivityClientRecord r,
+            boolean finishing, boolean getNonConfigInstance, String reason);
+
+    // --- Pause -----------------------------------------------------------------------------------
+
+    /** API 28-30. */
     public abstract void handlePauseActivity(IBinder token, boolean finished, boolean userLeaving,
             int configChanges, PendingTransactionActions pendingActions, String reason);
 
-    // Android 12
-    /** Destroy the activity. */
-    public abstract void handleDestroyActivity(ActivityThread.ActivityClientRecord r, boolean finishing,
-                                               int configChanges, boolean getNonConfigInstance, String reason);
+    /** API 31-33. */
+    public abstract void handlePauseActivity(ActivityThread.ActivityClientRecord r,
+            boolean finished, boolean userLeaving, int configChanges,
+            PendingTransactionActions pendingActions, String reason);
 
-    // Android 15 (configChanges removed)
-    /** Destroy the activity (Android 15 — configChanges parameter removed). */
-    public abstract void handleDestroyActivity(ActivityThread.ActivityClientRecord r, boolean finishing,
-                                               boolean getNonConfigInstance, String reason);
+    /** API 34 (autoEnteringPip added). */
+    public abstract void handlePauseActivity(ActivityThread.ActivityClientRecord r,
+            boolean finished, boolean userLeaving, int configChanges, boolean autoEnteringPip,
+            PendingTransactionActions pendingActions, String reason);
 
-    /** Pause the activity. */
-    public abstract void handlePauseActivity(ActivityThread.ActivityClientRecord r, boolean finished, boolean userLeaving,
-                                             int configChanges, PendingTransactionActions pendingActions, String reason);
+    /** API 35-36 (configChanges removed). */
+    public abstract void handlePauseActivity(ActivityThread.ActivityClientRecord r,
+            boolean finished, boolean userLeaving, boolean autoEnteringPip,
+            PendingTransactionActions pendingActions, String reason);
 
-    // Android 14
-    /** Pause the activity (with autoEnteringPip, added in Android 14). */
-    public abstract void handlePauseActivity(ActivityThread.ActivityClientRecord r, boolean finished, boolean userLeaving,
-                                             int configChanges, boolean autoEnteringPip,
-                                             PendingTransactionActions pendingActions, String reason);
+    // --- Resume ----------------------------------------------------------------------------------
 
-    // Android 15 (configChanges removed)
-    /** Pause the activity (Android 15 — configChanges parameter removed). */
-    public abstract void handlePauseActivity(ActivityThread.ActivityClientRecord r, boolean finished, boolean userLeaving,
-                                             boolean autoEnteringPip,
-                                             PendingTransactionActions pendingActions, String reason);
-    /**
-     * Resume the activity.
-     * @param token Target activity token.
-     * @param finalStateRequest Flag indicating if this call is handling final lifecycle state
-     *                          request for a transaction.
-     * @param isForward Flag indicating if next transition is forward.
-     * @param reason Reason for performing this operation.
-     */
+    /** API 28-30. */
     public abstract void handleResumeActivity(IBinder token, boolean finalStateRequest,
             boolean isForward, String reason);
 
-    // Android 12
-    public abstract void handleResumeActivity(ActivityThread.ActivityClientRecord record, boolean finalStateRequest,
-                                              boolean isForward, String reason);
+    /** API 31-33. */
+    public abstract void handleResumeActivity(ActivityThread.ActivityClientRecord r,
+            boolean finalStateRequest, boolean isForward, String reason);
 
-    // Android 14
-    public abstract void handleResumeActivity(ActivityThread.ActivityClientRecord record, boolean finalStateRequest,
-                                              boolean isForward, boolean shouldSendCompatFakeFocus, String reason);
+    /** API 34-36 (shouldSendCompatFakeFocus added). */
+    public abstract void handleResumeActivity(ActivityThread.ActivityClientRecord r,
+            boolean finalStateRequest, boolean isForward, boolean shouldSendCompatFakeFocus,
+            String reason);
 
-    /**
-     * Stop the activity.
-     * @param token Target activity token.
-     * @param show Flag indicating whether activity is still shown.
-     * @param configChanges Activity configuration changes.
-     * @param pendingActions Pending actions to be used on this or later stages of activity
-     *                       transaction.
-     * @param finalStateRequest Flag indicating if this call is handling final lifecycle state
-     *                          request for a transaction.
-     * @param reason Reason for performing this operation.
-     */
+    // --- Top resumed -----------------------------------------------------------------------------
+
+    /** API 29-30. */
+    public abstract void handleTopResumedActivityChanged(IBinder token,
+            boolean isTopResumedActivity, String reason);
+
+    /** API 31+. */
+    public abstract void handleTopResumedActivityChanged(ActivityThread.ActivityClientRecord r,
+            boolean isTopResumedActivity, String reason);
+
+    // --- Stop ------------------------------------------------------------------------------------
+
+    /** API 28-29 (boolean show present). */
     public abstract void handleStopActivity(IBinder token, boolean show, int configChanges,
             PendingTransactionActions pendingActions, boolean finalStateRequest, String reason);
 
-    // Android 11
+    /** API 30 (show removed). */
     public abstract void handleStopActivity(IBinder token, int configChanges,
-                                            PendingTransactionActions pendingActions, boolean finalStateRequest, String reason);
+            PendingTransactionActions pendingActions, boolean finalStateRequest, String reason);
 
-    // Android 12
-    public abstract void handleStopActivity(ActivityThread.ActivityClientRecord r, int configChanges,
-                                            PendingTransactionActions pendingActions, boolean finalStateRequest, String reason);
-
-    // Android 15 (configChanges removed)
-    /** Stop the activity (Android 15 — configChanges parameter removed). */
+    /** API 31-34. */
     public abstract void handleStopActivity(ActivityThread.ActivityClientRecord r,
-                                            PendingTransactionActions pendingActions, boolean finalStateRequest, String reason);
+            int configChanges, PendingTransactionActions pendingActions,
+            boolean finalStateRequest, String reason);
+
+    /** API 35-36 (configChanges removed). */
+    public abstract void handleStopActivity(ActivityThread.ActivityClientRecord r,
+            PendingTransactionActions pendingActions, boolean finalStateRequest, String reason);
 
     /** Report that activity was stopped to server. */
     public abstract void reportStop(PendingTransactionActions pendingActions);
-    /** Restart the activity after it was stopped. */
-    public abstract void performRestartActivity(IBinder token, boolean start);
-    /** Restart the activity after it was stopped. */
-    public abstract void performRestartActivity(ActivityThread.ActivityClientRecord r, boolean start);
 
-    /** Deliver activity (override) configuration change. */
+    // --- Restart ---------------------------------------------------------------------------------
+
+    /** API 28-30. */
+    public abstract void performRestartActivity(IBinder token, boolean start);
+
+    /** API 31+. */
+    public abstract void performRestartActivity(ActivityThread.ActivityClientRecord r,
+            boolean start);
+
+    /** API 34+. Report that activity was refreshed to server. */
+    public abstract void reportRefresh(ActivityThread.ActivityClientRecord r);
+
+    // --- Pending / delivered configuration -------------------------------------------------------
+
+    /** API 29-30 and API 33+. */
+    public abstract void updatePendingActivityConfiguration(IBinder token,
+            Configuration overrideConfig);
+
+    /** API 31-32 only. */
+    public abstract void updatePendingActivityConfiguration(ActivityThread.ActivityClientRecord r,
+            Configuration overrideConfig);
+
+    /** API 28-30. */
     public abstract void handleActivityConfigurationChanged(IBinder activityToken,
             Configuration overrideConfig, int displayId);
-    public abstract void handleActivityConfigurationChanged(ActivityThread.ActivityClientRecord r,
-                                                            Configuration overrideConfig, int displayId);
 
-    /** Deliver result from another activity. */
+    /** API 31-34. */
+    public abstract void handleActivityConfigurationChanged(ActivityThread.ActivityClientRecord r,
+            Configuration overrideConfig, int displayId);
+
+    /** API 35-36. */
+    public abstract void handleActivityConfigurationChanged(ActivityThread.ActivityClientRecord r,
+            Configuration overrideConfig, int displayId, ActivityWindowInfo activityWindowInfo);
+
+    /** API 35-36. */
+    public abstract void handleWindowContextInfoChanged(IBinder clientToken,
+            WindowContextInfo info);
+
+    /** API 35-36. */
+    public abstract void handleWindowContextWindowRemoval(IBinder clientToken);
+
+    // --- Results / new intents / multi-window / PiP ----------------------------------------------
+
+    /** API 28-30. */
     public abstract void handleSendResult(IBinder token, List results, String reason);
 
-    /** Deliver result from another activity. */
-    public abstract void handleSendResult(
-            ActivityThread.ActivityClientRecord r, List results, String reason);
+    /** API 31+. */
+    public abstract void handleSendResult(ActivityThread.ActivityClientRecord r,
+            List results, String reason);
 
-    /** Deliver multi-window mode change notification. */
+    /** API 28-30. */
     public abstract void handleMultiWindowModeChanged(IBinder token, boolean isInMultiWindowMode,
             Configuration overrideConfig);
-    /** Deliver new intent. */
-    public abstract void handleNewIntent(IBinder token, List intents,
-            boolean andPause);
-    public abstract void handleNewIntent(
-            ActivityThread.ActivityClientRecord r, List<ReferrerIntent> intents);
-    /** Deliver picture-in-picture mode change notification. */
+
+    /** API 28 only. */
+    public abstract void handleNewIntent(IBinder token, List intents, boolean andPause);
+
+    /** API 29-30. */
+    public abstract void handleNewIntent(IBinder token, List intents);
+
+    /** API 31+. */
+    public abstract void handleNewIntent(ActivityThread.ActivityClientRecord r, List intents);
+
+    /** API 28-30. */
     public abstract void handlePictureInPictureModeChanged(IBinder token, boolean isInPipMode,
             Configuration overrideConfig);
 
-    // Android 11
+    /** API 30. */
     public abstract void handlePictureInPictureRequested(IBinder token);
+
+    /** API 31+. */
     public abstract void handlePictureInPictureRequested(ActivityThread.ActivityClientRecord r);
 
-    /** Signal to an activity (that is currently in PiP) of PiP state changes. */
-    public abstract void handlePictureInPictureStateChanged(ActivityThread.ActivityClientRecord r,
-                                                            Parcelable pipState);
+    /** API 31+. Exact type is {@code android.app.PictureInPictureUiState}, not Parcelable. */
+    public abstract void handlePictureInPictureStateChanged(
+            ActivityThread.ActivityClientRecord r, PictureInPictureUiState pipState);
 
-    /** Whether the activity want to handle splash screen exit animation */
+    // --- Splash screen ---------------------------------------------------------------------------
+
+    /** API 31+. */
     public abstract boolean isHandleSplashScreenExit(IBinder token);
 
-    /** Attach a splash screen window view to the top of the activity */
+    /** API 31 (Android 12.0) only. */
     public abstract void handleAttachSplashScreenView(ActivityThread.ActivityClientRecord r,
-                                                      Parcelable parcelable);
+            SplashScreenView$SplashScreenViewParcelable parcelable);
 
-    /** Hand over the splash screen window view to the activity */
+    /** API 32-36. */
+    public abstract void handleAttachSplashScreenView(ActivityThread.ActivityClientRecord r,
+            SplashScreenView$SplashScreenViewParcelable parcelable,
+            SurfaceControl startingWindowLeash);
+
+    /** API 31 only. */
     public abstract void handOverSplashScreenView(ActivityThread.ActivityClientRecord r);
 
-    /** Update window visibility. */
+    // --- Window visibility -----------------------------------------------------------------------
+
+    /** API 28-30. */
     public abstract void handleWindowVisibility(IBinder token, boolean show);
-    /** Perform activity launch. */
+
+    // --- Launch / start --------------------------------------------------------------------------
+
+    /** API 28-33. */
     public abstract Activity handleLaunchActivity(ActivityThread.ActivityClientRecord r,
             PendingTransactionActions pendingActions, Intent customIntent);
 
-    // Android 14
-    /** Perform activity launch (4-param version added in Android 14). */
+    /** API 34-36 (deviceId added). */
     public abstract Activity handleLaunchActivity(ActivityThread.ActivityClientRecord r,
             PendingTransactionActions pendingActions, int deviceId, Intent customIntent);
 
-    /** Perform activity start. */
+    /** API 28-29 (and 31-34 for the ACR overload). */
     public abstract void handleStartActivity(ActivityThread.ActivityClientRecord r,
             PendingTransactionActions pendingActions);
 
-    // Android 12
-    /** Perform activity start. */
-    public abstract void handleStartActivity(ActivityThread.ActivityClientRecord r,
-                                             PendingTransactionActions pendingActions, ActivityOptions options);
+    /** API 30 only. */
+    public abstract void handleStartActivity(IBinder token,
+            PendingTransactionActions pendingActions);
 
-    // Android 14
-    /** Perform activity start (with deviceId, added in Android 14). */
+    /** API 31-34. */
     public abstract void handleStartActivity(ActivityThread.ActivityClientRecord r,
-                                             PendingTransactionActions pendingActions, int deviceId, ActivityOptions options);
+            PendingTransactionActions pendingActions, ActivityOptions options);
 
-    // Android 15
-    /** Perform activity start (with SceneTransitionInfo, added in Android 15). */
+    /** API 35-36. */
     public abstract void handleStartActivity(ActivityThread.ActivityClientRecord r,
-                                             PendingTransactionActions pendingActions,
-                                             ActivityOptions.SceneTransitionInfo sceneTransitionInfo);
+            PendingTransactionActions pendingActions,
+            ActivityOptions.SceneTransitionInfo sceneTransitionInfo);
 
-    // Android 11
-    public abstract void handleStartActivity(IBinder binder,
-                                             PendingTransactionActions pendingActions);
-    /** Get package info. */
+    // --- Package info / configuration ------------------------------------------------------------
+
+    /** API 28-33. */
     public abstract LoadedApk getPackageInfoNoCheck(ApplicationInfo ai,
-                                                    CompatibilityInfo compatInfo);
+            CompatibilityInfo compatInfo);
 
-    // Android 14
-    /** Get package info (single-param, added in Android 14). */
+    /** API 34-36. */
     public abstract LoadedApk getPackageInfoNoCheck(ApplicationInfo ai);
-    /** Deliver app configuration change notification. */
+
+    /** API 28-33. */
     public abstract void handleConfigurationChanged(Configuration config);
 
+    /** API 34-36. */
+    public abstract void handleConfigurationChanged(Configuration config, int deviceId);
+
+    /** API 30+. */
     public abstract void handleFixedRotationAdjustments(IBinder token,
-                                                        DisplayAdjustments.FixedRotationAdjustments fixedRotationAdjustments);
+            DisplayAdjustments.FixedRotationAdjustments fixedRotationAdjustments);
 
-    /**
-     * Add {@link ActivityThread.ActivityClientRecord} that is preparing to be launched.
-     * @param token Activity token.
-     * @param activity An initialized instance of {@link ActivityThread.ActivityClientRecord} to use during launch.
-     */
-    public abstract void addLaunchingActivity(IBinder token, ActivityThread.ActivityClientRecord activity);
+    // --- Launching activity bookkeeping ----------------------------------------------------------
 
-    /**
-     * Get {@link ActivityThread.ActivityClientRecord} that is preparing to be launched.
-     * @param token Activity token.
-     * @return An initialized instance of {@link ActivityThread.ActivityClientRecord} to use during launch.
-     */
+    /** API 31+. */
+    public abstract void addLaunchingActivity(IBinder token,
+            ActivityThread.ActivityClientRecord activity);
+
+    /** API 31+. */
     public abstract ActivityThread.ActivityClientRecord getLaunchingActivity(IBinder token);
 
-    /**
-     * Remove {@link ActivityThread.ActivityClientRecord} from the launching activity list.
-     * @param token Activity token.
-     */
+    /** API 31+. */
     public abstract void removeLaunchingActivity(IBinder token);
 
-    /**
-     * Get {@link ActivityThread.ActivityClientRecord} instance that corresponds to the
-     * provided token.
-     */
+    // --- ActivityClientRecord lookup / relaunch --------------------------------------------------
+
     public abstract ActivityThread.ActivityClientRecord getActivityClient(IBinder token);
-    /**
-     * Prepare activity relaunch to update internal bookkeeping. This is used to track multiple
-     * relaunch and config update requests.
-     * @param token Activity token.
-     * @param pendingResults Activity results to be delivered.
-     * @param pendingNewIntents New intent messages to be delivered.
-     * @param configChanges Mask of configuration changes that have occurred.
-     * @param config New configuration applied to the activity.
-     * @param preserveWindow Whether the activity should try to reuse the window it created,
-     *                        including the decor view after the relaunch.
-     * @return An initialized instance of {@link ActivityThread.ActivityClientRecord} to use during
-     *         relaunch, or {@code null} if relaunch cancelled.
-     */
+
+    /** API 28-34. */
     public abstract ActivityThread.ActivityClientRecord prepareRelaunchActivity(IBinder token,
-            List pendingResults, List pendingNewIntents,
-            int configChanges, MergedConfiguration config, boolean preserveWindow);
-    /**
-     * Perform activity relaunch.
-     * @param r Activity client record prepared for relaunch.
-     * @param pendingActions Pending actions to be used on later stages of activity transaction.
-     * */
+            List pendingResults, List pendingNewIntents, int configChanges,
+            MergedConfiguration config, boolean preserveWindow);
+
+    /** API 35-36 (ActivityWindowInfo added). */
+    public abstract ActivityThread.ActivityClientRecord prepareRelaunchActivity(IBinder token,
+            List pendingResults, List pendingNewIntents, int configChanges,
+            MergedConfiguration config, boolean preserveWindow,
+            ActivityWindowInfo activityWindowInfo);
+
     public abstract void handleRelaunchActivity(ActivityThread.ActivityClientRecord r,
             PendingTransactionActions pendingActions);
-    /**
-     * Report that relaunch request was handled.
-     * @param token Target activity token.
-     * @param pendingActions Pending actions initialized on earlier stages of activity transaction.
-     *                       Used to check if we should report relaunch to WM.
-     * */
+
+    /** API 28-30. */
     public abstract void reportRelaunch(IBinder token, PendingTransactionActions pendingActions);
 
-    // Android 15
+    /** API 31-33. */
+    public abstract void reportRelaunch(ActivityThread.ActivityClientRecord r,
+            PendingTransactionActions pendingActions);
+
+    /** API 34-36. */
     public abstract void reportRelaunch(ActivityThread.ActivityClientRecord r);
-
-    public abstract Map getActivitiesToBeDestroyed();
-
-    // Android 10
-    public abstract Activity getActivity(IBinder token);
-
-    public abstract void updatePendingActivityConfiguration(IBinder arg1, Configuration arg2);
-
-    public abstract void handleTopResumedActivityChanged(IBinder arg1, boolean arg2, String arg3);
-
-    public abstract void handleTopResumedActivityChanged(ActivityThread.ActivityClientRecord record, boolean arg2, String arg3);
-
-
-    /** Count how many activities are launching. */
-    public abstract void countLaunchingActivities(int num);
-
-    /** Deliver new intent. */
-    public abstract void handleNewIntent(IBinder token, List intents);
 }

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Movie
@@ -61,6 +62,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -109,6 +111,7 @@ fun VaultScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     var selected by rememberSaveable { mutableStateOf(VaultTab.PHOTOS) }
+    var onHome by rememberSaveable { mutableStateOf(true) }
     var viewerPhoto by remember { mutableStateOf<VaultItem?>(null) }
     var viewerVideo by remember { mutableStateOf<VaultItem?>(null) }
     var pendingDelete by remember { mutableStateOf<VaultItem?>(null) }
@@ -118,8 +121,10 @@ fun VaultScreen(
     var importTotal by remember { mutableStateOf(0) }
     var pendingApkUri by remember { mutableStateOf<Uri?>(null) }
 
-    // Back from the vault locks it instead of leaving the app.
-    BackHandler(enabled = true) { repository.lock() }
+    // Back from a tab returns to the home page; Back on the home page locks the vault.
+    BackHandler(enabled = true) {
+        if (onHome) repository.lock() else onHome = true
+    }
 
     fun notify(text: String) {
         scope.launch {
@@ -135,6 +140,9 @@ fun VaultScreen(
             notify = { message -> notify(message) },
         )
     }
+
+    // The home page shows cloned apps immediately; the Apps tab shares this controller.
+    LaunchedEffect(virtualController) { virtualController.ensureLoaded() }
 
     fun importAll(uris: List<Uri>, type: VaultItemType) {
         if (uris.isEmpty()) return
@@ -223,15 +231,24 @@ fun VaultScreen(
             TopAppBar(
                 title = {
                     Column {
-                        Text(selected.label, style = MaterialTheme.typography.titleLarge)
+                        Text(if (onHome) "Home" else selected.label, style = MaterialTheme.typography.titleLarge)
                         Text(
-                            text = if (selected == VaultTab.APPS) "Virtual space · cloned apps" else "Encrypted vault",
+                            text = when {
+                                onHome -> "Private space"
+                                selected == VaultTab.APPS -> "Virtual space · cloned apps"
+                                else -> "Encrypted vault"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 },
                 actions = {
+                    if (!onHome) {
+                        IconButton(onClick = { onHome = true }) {
+                            Icon(Icons.Rounded.Home, contentDescription = "Go to home")
+                        }
+                    }
                     IconButton(onClick = { repository.lock() }) {
                         Icon(Icons.Rounded.Lock, contentDescription = "Lock vault")
                     }
@@ -245,8 +262,11 @@ fun VaultScreen(
             NavigationBar {
                 VaultTab.entries.forEach { tab ->
                     NavigationBarItem(
-                        selected = selected == tab,
-                        onClick = { selected = tab },
+                        selected = !onHome && selected == tab,
+                        onClick = {
+                            selected = tab
+                            onHome = false
+                        },
                         icon = { Icon(tab.icon, contentDescription = null) },
                         label = { Text(tab.label) },
                     )
@@ -254,7 +274,7 @@ fun VaultScreen(
             }
         },
         floatingActionButton = {
-            if (selected != VaultTab.SETTINGS) {
+            if (!onHome && selected != VaultTab.SETTINGS) {
                 ExtendedFloatingActionButton(
                     onClick = { launchPicker(selected) },
                     icon = { Icon(Icons.Rounded.Add, contentDescription = null) },
@@ -279,30 +299,45 @@ fun VaultScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            when (selected) {
-                VaultTab.PHOTOS -> MediaGridTab(
+            if (onHome) {
+                HomeTab(
                     repository = repository,
-                    type = VaultItemType.IMAGE,
-                    onOpen = { viewerPhoto = it },
-                    onDelete = { pendingDelete = it },
-                )
-                VaultTab.VIDEOS -> MediaGridTab(
-                    repository = repository,
-                    type = VaultItemType.VIDEO,
-                    onOpen = { viewerVideo = it },
-                    onDelete = { pendingDelete = it },
-                )
-                VaultTab.FILES -> FilesTab(
-                    repository = repository,
-                    onOpen = { openExternally(it) },
-                    onDelete = { pendingDelete = it },
-                )
-                VaultTab.APPS -> VirtualSpaceTab(
                     controller = virtualController,
-                    installRequest = pendingApkUri,
-                    onInstallRequestHandled = { pendingApkUri = null },
+                    onOpenTab = { tab ->
+                        selected = tab
+                        onHome = false
+                    },
+                    onNotify = { message -> notify(message) },
                 )
-                VaultTab.SETTINGS -> SettingsTab(repository)
+            } else {
+                when (selected) {
+                    VaultTab.PHOTOS -> MediaGridTab(
+                        repository = repository,
+                        type = VaultItemType.IMAGE,
+                        onOpen = { viewerPhoto = it },
+                        onDelete = { pendingDelete = it },
+                    )
+                    VaultTab.VIDEOS -> MediaGridTab(
+                        repository = repository,
+                        type = VaultItemType.VIDEO,
+                        onOpen = { viewerVideo = it },
+                        onDelete = { pendingDelete = it },
+                    )
+                    VaultTab.FILES -> FilesTab(
+                        repository = repository,
+                        onOpen = { openExternally(it) },
+                        onDelete = { pendingDelete = it },
+                    )
+                    VaultTab.APPS -> VirtualSpaceTab(
+                        controller = virtualController,
+                        installRequest = pendingApkUri,
+                        onInstallRequestHandled = { pendingApkUri = null },
+                    )
+                    VaultTab.SETTINGS -> SettingsTab(
+                        repo = repository,
+                        onNotify = { message -> notify(message) },
+                    )
+                }
             }
 
             if (importing) {

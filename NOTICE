@@ -29,9 +29,17 @@ Local changes to the engine are listed in virtualapp/README.md (Gradle build
 rewrite, permission entries stripped from the library manifest, exported
 stub activities forced private, exported LogcatService removed,
 DaemonService notification/timeout changes, Android 26/16 KB-page native
-build settings, and prebuilt libva++.so libraries). Native sources are in
-virtualapp/src/main/jni and can be rebuilt with
+build settings, prebuilt libva++.so libraries, and activity-launch
+compatibility fixes: expanded API 28-36 ClientTransactionHandler stub and
+TransactionHandlerProxy overrides, launch-failure callback via IUiCallback,
+and NetworkSecurityConfigProvider refresh for bound guest apps). Native
+sources are in virtualapp/src/main/jni and can be rebuilt with
 scripts/build-virtualapp-native.sh.
+
+CalcVault does not bundle Lawnchair or any other home launcher. The Home
+page and launcher picker only detect and start launchers the user has
+installed separately; those launchers remain under their own licenses and
+privacy practices.
 
 -------------------------------------------------------------------------------
 Native engine components compiled into libva++.so
