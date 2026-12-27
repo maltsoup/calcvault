@@ -42,13 +42,26 @@ public class VirtualRuntime {
         if (sProcessName != null) {
             return;
         }
+        if (appInfo == null) {
+            throw new IllegalStateException("Application info is unavailable for virtual runtime");
+        }
+        String effectiveProcessName = processName != null && !processName.trim().isEmpty()
+                ? processName : appInfo.packageName;
         sInitialPackageName = appInfo.packageName;
-        sProcessName = processName;
-        mirror.android.os.Process.setArgV0.call(processName);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
-            DdmHandleAppNameJBMR1.setAppName.call(processName, 0);
-        } else {
-            DdmHandleAppName.setAppName.call(processName);
+        sProcessName = effectiveProcessName;
+        try {
+            if (mirror.android.os.Process.setArgV0 != null && effectiveProcessName != null) {
+                mirror.android.os.Process.setArgV0.call(effectiveProcessName);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1) {
+                if (DdmHandleAppNameJBMR1.setAppName != null) {
+                    DdmHandleAppNameJBMR1.setAppName.call(effectiveProcessName, 0);
+                }
+            } else if (DdmHandleAppName.setAppName != null) {
+                DdmHandleAppName.setAppName.call(effectiveProcessName);
+            }
+        } catch (Throwable e) {
+            VLog.w("VirtualRuntime", "Could not update process name mirrors", e);
         }
     }
 

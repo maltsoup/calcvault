@@ -33,7 +33,8 @@ class TaskRecord {
             return null;
         }
         ComponentName top = activities.get(len - 1).component;
-        return new AppTaskInfo(taskId, taskRoot, taskRoot.getComponent(), top);
+        ComponentName base = taskRoot != null ? taskRoot.getComponent() : top;
+        return new AppTaskInfo(taskId, taskRoot, base, top);
     }
 
     public boolean isFinishing() {

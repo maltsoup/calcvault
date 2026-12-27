@@ -26,14 +26,17 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_INSTANCE;
 public class ComponentUtils {
 
     public static String getTaskAffinity(ActivityInfo info) {
-        if (info.launchMode == LAUNCH_SINGLE_INSTANCE) {
-            return "-SingleInstance-" + info.packageName + "/" + info.name;
-        } else if (info.taskAffinity == null && info.applicationInfo.taskAffinity == null) {
-            return info.packageName;
-        } else if (info.taskAffinity != null) {
-            return info.taskAffinity;
+        if (info == null) {
+            return null;
         }
-        return info.applicationInfo.taskAffinity;
+        ApplicationInfo appInfo = info.applicationInfo;
+        String packageName = info.packageName != null ? info.packageName
+                : (appInfo != null ? appInfo.packageName : null);
+        if (info.launchMode == LAUNCH_SINGLE_INSTANCE) {
+            return "-SingleInstance-" + packageName + "/" + info.name;
+        }
+        String appTaskAffinity = appInfo != null ? appInfo.taskAffinity : null;
+        return LaunchDiagnostics.resolveTaskAffinity(info.taskAffinity, appTaskAffinity, packageName);
     }
 
     public static boolean isSameIntent(Intent a, Intent b) {

@@ -90,9 +90,46 @@ not included. Changes made for CalcVault:
      API 28–36 descriptor union, that the stub declares exactly those methods, and that the proxy
      concretely overrides all of them.
 
+8. **Launch diagnostics and NPE/split-metadata hardening (v1.1.2)** —
+   - `helper/utils/LaunchDiagnostics.java` (pure Java) formats prepare failures as
+     `The cloned app could not be prepared at step '<step>': <Exception>: <detail>` (single line,
+     bounded), formats open crashes, converts nullable reflection task ids to `-1`, and resolves
+     task affinity without dereferencing a possibly-null `ActivityInfo.applicationInfo`.
+   - `TransactionHandlerProxy.prepareLaunchActivity` labels each phase (`read launch record`,
+     `parse launch intent`, `resolve activity application info`, `attach launch callback`,
+     `register process`, `bind guest application`, `resolve task id`, `apply launch record`,
+     `register activity`), resolves a missing guest `ActivityInfo.applicationInfo` from
+     `VPackageManager`, and guards failure delivery. `VActivityManagerService.onActivityCreated`
+     wraps runtime errors with the component name.
+   - `VClientImpl` adds `resolveCurrentTaskId(token)` (no null unboxing from
+     `IActivityManager.getTaskForActivity`), removes the one-element `new String[1]` `splitNames`
+     hack, and checks/handles null package name, device info, main thread, installed app info,
+     `ApplicationInfo`, package context, cache dir, `LoadedApk`, class loader and `Application`;
+     the bind lock is released in `finally` and before `Application.onCreate()`. Provider,
+     receiver, I/O redirector, class-loader and context helpers are null-guarded.
+   - `server/pm/parser/SplitApkMetadata.java` validates split install metadata and normalizes
+     `ApplicationInfo` split names/source dirs/class-loader names/dependencies/isolated flag
+     (degrading to base-only when incomplete). `PackageParserEx.initApplicationInfoBase` applies it,
+     `mirror/android/content/pm/ApplicationInfoHidden.java` exposes the hidden fields,
+     `VAppManagerService.installPackage` validates splits, checks source split files and keeps
+     private and cached `splitCodePaths` aligned.
+   - `helper/utils/SharedLibraries.java` deduplicates appended shared-library entries in
+     `VPackageManager`; `ActivityStack`, `TaskRecord`, `VActivityManagerService`,
+     `ActivityManagerStub`, `ComponentUtils`, `StubActivity`, `StubActivityRecord`,
+     `HCallbackStub` (legacy launch path), `VirtualRuntime` and `VClientImpl` receive null guards.
+   - `app/.../virtual/VirtualSpace.kt` maps phone split APKs to safe deduplicated `.apk` names
+     derived from manifest split names, verifies split files are readable, and keeps APK-picker
+     installs base-only. Tests: `LaunchDiagnosticsTest` (13 JVM tests) covers formatting, task-id
+     and affinity fallbacks, shared libraries and split validation/normalization.
+
    Modified Java/AIDL files beyond `DaemonService.java`: `ClientTransactionHandler.java`,
    `TransactionHandlerProxy.java`, `VClientImpl.java`, `AppInstrumentation.java`,
-   `TransactionHandlerStub.java`, `IUiCallback.aidl`, plus the new mirror/stub files listed above.
+   `TransactionHandlerStub.java`, `IUiCallback.aidl`, `VirtualRuntime.java`,
+   `ActivityManagerStub.java`, `HCallbackStub.java`, `VPackageManager.java`, `StubActivity.java`,
+   `ComponentUtils.java`, `StubActivityRecord.java`, `ActivityStack.java`, `TaskRecord.java`,
+   `VActivityManagerService.java`, `VAppManagerService.java`, `PackageParserEx.java`, plus the new
+   mirror/stub/helper files listed above and `SplitApkMetadata.java`, `LaunchDiagnostics.java`,
+   `SharedLibraries.java`, `ApplicationInfoHidden.java`.
 
 ## Thread-safety / behaviour notes
 

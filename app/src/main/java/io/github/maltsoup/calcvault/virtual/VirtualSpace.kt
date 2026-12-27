@@ -159,7 +159,7 @@ object VirtualSpace {
             var installPath: String? = null
             try {
                 val ai = pm.getApplicationInfo(packageName, 0)
-                val splitDirs = ai.splitSourceDirs?.filterNotNull()?.filter { it.isNotEmpty() }.orEmpty()
+                val splitDirs = splitSources(ai)
                 val base = File(ai.sourceDir)
                 if (!base.isFile) {
                     return@withContext VirtualInstallResult.Failure("App files are not readable on this phone")
@@ -171,14 +171,20 @@ object VirtualSpace {
                     if (!tmp.mkdirs()) {
                         return@withContext VirtualInstallResult.Failure("Could not prepare install folder")
                     }
-                    // The engine's parser expects a cluster directory laid out as base.apk plus
-                    // one <splitName>.apk per split, matching the split names in the manifest.
+                    // The engine's parser expects a cluster directory containing base.apk and
+                    // one APK per split (split names come from each split manifest).
                     copyFile(base, File(tmp, "base.apk"))
-                    splitDirs.forEach { path ->
+                    val usedNames = HashSet<String>()
+                    usedNames += "base.apk"
+                    splitDirs.forEachIndexed { index, (path, preferredName) ->
                         val src = File(path)
-                        val name = src.name.takeIf { it.endsWith(".apk") && it != "base.apk" }
-                            ?: "split_${splitDirs.indexOf(path)}.apk"
-                        copyFile(src, File(tmp, name))
+                        if (!src.isFile) {
+                            return@withContext VirtualInstallResult.Failure(
+                                "A split file for this app is not readable on this phone"
+                            )
+                        }
+                        val uniqueName = uniqueApkName(preferredName, index, usedNames)
+                        copyFile(src, File(tmp, uniqueName))
                     }
                     installPath = tmp.absolutePath
                 }
@@ -205,7 +211,44 @@ object VirtualSpace {
             }
         }
 
-    /** Installs an APK the user picked from a file provider. */
+    /**
+     * Pairs each installed split path with a safe `.apk` file name derived from its manifest split
+     * name when available. Using the split name keeps files distinct and avoids relying on the
+     * phone's internal split file naming.
+     */
+    private fun splitSources(ai: ApplicationInfo): List<Pair<String, String>> {
+        val dirs = ai.splitSourceDirs ?: return emptyList()
+        val names = ai.splitNames
+        val seenPaths = HashSet<String>()
+        val result = ArrayList<Pair<String, String>>()
+        dirs.forEachIndexed { index, path ->
+            if (path.isNullOrEmpty() || !seenPaths.add(path)) return@forEachIndexed
+            val manifestName = names?.getOrNull(index)?.takeIf { isSafeSplitName(it) }
+            val sourceName = File(path).name
+                .takeIf { it.endsWith(".apk", ignoreCase = true) && !it.equals("base.apk", true) }
+            val fileName = (manifestName?.let { "$it.apk" } ?: sourceName ?: "split_$index.apk")
+            result += path to fileName
+        }
+        return result
+    }
+
+    private fun isSafeSplitName(name: String): Boolean {
+        if (name.isBlank() || name == "." || name == ".." || name.equals("base", true)) return false
+        return name.none { it == '/' || it == '\\' || it == '\u0000' }
+    }
+
+    private fun uniqueApkName(preferred: String, index: Int, used: MutableSet<String>): String {
+        if (used.add(preferred)) return preferred
+        val stem = preferred.removeSuffix(".apk").ifBlank { "split_$index" }
+        var candidate = "${stem}_$index.apk"
+        var suffix = 1
+        while (!used.add(candidate)) {
+            candidate = "${stem}_${index}_${suffix++}.apk"
+        }
+        return candidate
+    }
+
+    /** Installs a single APK the user picked from a file provider. Split bundles are not supported. */
     suspend fun installFromApkUri(context: Context, uri: Uri): VirtualInstallResult =
         withContext(Dispatchers.IO) {
             if (!engineStarted) {

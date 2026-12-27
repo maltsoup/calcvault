@@ -13,14 +13,13 @@ import com.lody.virtual.client.core.VirtualCore;
 import com.lody.virtual.client.interfaces.IInjector;
 import com.lody.virtual.client.ipc.VActivityManager;
 import com.lody.virtual.helper.utils.ComponentUtils;
+import com.lody.virtual.helper.utils.LaunchDiagnostics;
 import com.lody.virtual.helper.utils.Reflect;
 import com.lody.virtual.helper.utils.VLog;
 import com.lody.virtual.remote.InstalledAppInfo;
 import com.lody.virtual.remote.StubActivityRecord;
 
-import mirror.android.app.ActivityManagerNative;
 import mirror.android.app.ActivityThread;
-import mirror.android.app.IActivityManager;
 
 /**
      * @author Lody
@@ -79,7 +78,17 @@ import mirror.android.app.IActivityManager;
                 mCalling = true;
                 try {
                     if (LAUNCH_ACTIVITY == msg.what) {
-                        if (!handleLaunchActivity(msg)) {
+                        try {
+                            if (!handleLaunchActivity(msg)) {
+                                return true;
+                            }
+                        } catch (Throwable e) {
+                            VLog.e(TAG, "Failed to prepare legacy activity launch", e);
+                            try {
+                                VClientImpl.get().notifyLaunchFailed(
+                                        LaunchDiagnostics.formatPrepareFailure("legacy launch", e));
+                            } catch (Throwable ignored) {
+                            }
                             return true;
                         }
                     } else if (EXECUTE_TRANSACTION == msg.what && android.os.Build.VERSION.SDK_INT >= 28) {
@@ -89,8 +98,15 @@ import mirror.android.app.IActivityManager;
                         handleExecuteTransaction(msg);
                     } else if (CREATE_SERVICE == msg.what) {
                         if (!VClientImpl.get().isBound()) {
-                            ServiceInfo info = Reflect.on(msg.obj).get("info");
-                            VClientImpl.get().bindApplication(info.packageName, info.processName);
+                            ServiceInfo info = msg.obj != null
+                                    ? Reflect.on(msg.obj).get("info") : null;
+                            if (info != null && info.packageName != null) {
+                                String processName = info.processName != null
+                                        ? info.processName : info.packageName;
+                                VClientImpl.get().bindApplication(info.packageName, processName);
+                            } else {
+                                VLog.w(TAG, "CREATE_SERVICE message has no service info");
+                            }
                         }
                     } else if (SCHEDULE_CRASH == msg.what) {
                         // to avoid the exception send from System.
@@ -111,35 +127,53 @@ import mirror.android.app.IActivityManager;
         }
 
         private boolean handleLaunchActivity(Message msg) {
-            Object r = msg.obj;
+            Object r = msg != null ? msg.obj : null;
+            if (r == null) {
+                VLog.w(TAG, "Legacy launch message has no ActivityClientRecord");
+                return true;
+            }
             Intent stubIntent = ActivityThread.ActivityClientRecord.intent.get(r);
+            if (stubIntent == null) {
+                VLog.w(TAG, "Legacy launch record has no stub intent");
+                return true;
+            }
             StubActivityRecord saveInstance = new StubActivityRecord(stubIntent);
-            if (saveInstance.intent == null) {
+            if (saveInstance.intent == null || saveInstance.info == null
+                    || saveInstance.info.packageName == null) {
+                VLog.w(TAG, "Legacy launch record is incomplete");
                 return true;
             }
             Intent intent = saveInstance.intent;
             ComponentName caller = saveInstance.caller;
             IBinder token = ActivityThread.ActivityClientRecord.token.get(r);
             ActivityInfo info = saveInstance.info;
+            String processName = info.processName != null ? info.processName : info.packageName;
             if (VClientImpl.get().getToken() == null) {
                 InstalledAppInfo installedAppInfo = VirtualCore.get().getInstalledAppInfo(info.packageName, 0);
-                if(installedAppInfo == null){
+                if (installedAppInfo == null) {
+                    VClientImpl.get().notifyLaunchFailed("This cloned app is no longer installed");
                     return true;
                 }
-                VActivityManager.get().processRestarted(info.packageName, info.processName, saveInstance.userId);
-                getH().sendMessageAtFrontOfQueue(Message.obtain(msg));
+                VActivityManager.get().processRestarted(info.packageName, processName, saveInstance.userId);
+                Handler handler = getH();
+                if (handler == null) {
+                    VLog.e(TAG, "ActivityThread.mH is unavailable during legacy launch");
+                    return true;
+                }
+                handler.sendMessageAtFrontOfQueue(Message.obtain(msg));
                 return false;
             }
             if (!VClientImpl.get().isBound()) {
-                VClientImpl.get().bindApplicationForActivity(info.packageName, info.processName, intent);
-                getH().sendMessageAtFrontOfQueue(Message.obtain(msg));
+                VClientImpl.get().bindApplicationForActivity(info.packageName, processName, intent);
+                Handler handler = getH();
+                if (handler == null) {
+                    VLog.e(TAG, "ActivityThread.mH is unavailable during legacy launch");
+                    return true;
+                }
+                handler.sendMessageAtFrontOfQueue(Message.obtain(msg));
                 return false;
             }
-            int taskId = IActivityManager.getTaskForActivity.call(
-                    ActivityManagerNative.getDefault.call(),
-                    token,
-                    false
-            );
+            int taskId = VClientImpl.resolveCurrentTaskId(token);
             VActivityManager.get().onActivityCreate(ComponentUtils.toComponentName(info), caller, token, info, intent, ComponentUtils.getTaskAffinity(info), taskId, info.launchMode, info.flags);
             ClassLoader appClassLoader = VClientImpl.get().getClassLoader(info.applicationInfo);
             intent.setExtrasClassLoader(appClassLoader);

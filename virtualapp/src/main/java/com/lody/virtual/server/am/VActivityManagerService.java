@@ -182,10 +182,16 @@ public class VActivityManagerService extends IActivityManager.Stub {
 
     @Override
     public void onActivityCreated(ComponentName component, ComponentName caller, IBinder token, Intent intent, String affinity, int taskId, int launchMode, int flags) {
-        int pid = Binder.getCallingPid();
-        ProcessRecord targetApp = findProcessLocked(pid);
-        if (targetApp != null) {
-            mMainStack.onActivityCreated(targetApp, component, caller, token, intent, affinity, taskId, launchMode, flags);
+        try {
+            int pid = Binder.getCallingPid();
+            ProcessRecord targetApp = findProcessLocked(pid);
+            if (targetApp != null) {
+                mMainStack.onActivityCreated(targetApp, component, caller, token, intent, affinity, taskId, launchMode, flags);
+            }
+        } catch (RuntimeException e) {
+            VLog.e(TAG, "onActivityCreated failed for " + component, e);
+            throw new RuntimeException("onActivityCreated failed for " + component + ": "
+                    + e.getClass().getSimpleName() + ": " + e.getMessage(), e);
         }
     }
 
@@ -648,6 +654,13 @@ public class VActivityManagerService extends IActivityManager.Stub {
 
     @Override
     public void processRestarted(String packageName, String processName, int userId) {
+        if (packageName == null || packageName.trim().isEmpty()) {
+            VLog.w(TAG, "Ignoring processRestarted without a package name");
+            return;
+        }
+        if (processName == null || processName.trim().isEmpty()) {
+            processName = packageName;
+        }
         int callingPid = getCallingPid();
         int appId = VAppManagerService.get().getAppId(packageName);
         int uid = VUserHandle.getUid(userId, appId);
@@ -655,11 +668,18 @@ public class VActivityManagerService extends IActivityManager.Stub {
             ProcessRecord app = findProcessLocked(callingPid);
             if (app == null) {
                 ApplicationInfo appInfo = VPackageManagerService.get().getApplicationInfo(packageName, 0, userId);
+                if (appInfo == null) {
+                    VLog.w(TAG, "Cannot restart process for unknown package " + packageName);
+                    return;
+                }
                 appInfo.flags |= ApplicationInfo.FLAG_HAS_CODE;
                 String stubProcessName = getProcessName(callingPid);
                 int vpid = parseVPid(stubProcessName);
                 if (vpid != -1) {
                     performStartProcessLocked(uid, vpid, appInfo, processName);
+                } else {
+                    VLog.w(TAG, "Could not determine virtual process id for pid " + callingPid
+                            + " (process " + stubProcessName + ")");
                 }
             }
         }
@@ -679,8 +699,18 @@ public class VActivityManagerService extends IActivityManager.Stub {
 
 
     private String getProcessName(int pid) {
-        for (ActivityManager.RunningAppProcessInfo info : am.getRunningAppProcesses()) {
-            if (info.pid == pid) {
+        List<ActivityManager.RunningAppProcessInfo> processes;
+        try {
+            processes = am != null ? am.getRunningAppProcesses() : null;
+        } catch (Throwable e) {
+            VLog.w(TAG, "Could not list running processes", e);
+            return null;
+        }
+        if (processes == null) {
+            return null;
+        }
+        for (ActivityManager.RunningAppProcessInfo info : processes) {
+            if (info != null && info.pid == pid) {
                 return info.processName;
             }
         }

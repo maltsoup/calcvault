@@ -52,8 +52,10 @@ There are no accounts, no ads, no analytics and no tracking.
 
 ### Virtual space (experimental, Apps tab)
 - **Clone apps from the phone** — lists launchable apps and copies the chosen app (base APK and
-  split APKs, preserving split names) into a private copy inside CalcVault. Tapping an app that is
-  already cloned updates the virtual copy from the phone.
+  split APKs, preserving manifest split names and checking each split file is readable) into a
+  private copy inside CalcVault. Split metadata is validated at install and normalized before
+  launch; inconsistent split metadata degrades to a base-only load instead of crashing the
+  framework. Tapping an app that is already cloned updates the virtual copy from the phone.
 - **Install an APK file** — the “Install APK” button opens the system file picker and installs a
   standalone APK into the virtual space. (Split-APK bundles picked as a single file are not
   supported; clone those from the phone instead.)
@@ -73,8 +75,20 @@ There are no accounts, no ads, no analytics and no tracking.
   JVM test locks those signatures down. The guest process also refreshes Android's hidden
   `NetworkSecurityConfigProvider` after binding an application (API 30+), which avoids
   `TrustManagerFactory` failures in network-using cloned apps. These fixes are based on AOSP
-  signatures and runtime logs from similar VirtualApp forks; they have **not** been verified on a
-  real device in this build — see the reality check and report logs if a cloned app still fails.
+  signatures and runtime logs from similar VirtualApp forks; the Home/Launcher/cloned-app-list UI
+  was confirmed on a user's device, but cloned-app launch itself has **not** been verified on a
+  real device in these builds — see the reality check and report logs if a cloned app still fails.
+- **Launch diagnostics and NPE hardening (v1.1.2)** — after a real-device v1.1.1 test showed
+  `The cloned app could not be prepared: NullPointerException` when opening Clock, the
+  launch-preparation path was hardened. The snackbar now names the failing step and exception
+  detail (`... at step '<step>': <Exception>: <detail>`), the vulnerable task-id lookup no longer
+  unboxes `null` from reflection (falls back to `-1`), task affinity no longer dereferences a
+  missing `ActivityInfo.applicationInfo`, a missing activity `ApplicationInfo` is resolved from the
+  guest package manager, guest binding checks every required object and always releases its lock,
+  and the bogus one-element `splitNames` workaround was removed. Split names/paths/isolated-loading
+  metadata are validated and normalized so `LoadedApk` only receives a complete, consistent set or
+  a base-only package. Verification is JVM tests (41 total) plus APK/manifest inspection; the
+  v1.1.2 launch outcome on a device is still unverified.
 
 **Virtual space reality check (read before relying on it):**
 - It is **experimental**. The upstream fork targets Android 5–14 and explicitly warns that it is
@@ -213,15 +227,21 @@ PIN-wrapped blob ──RSA-2048 OAEP-SHA256 with Android Keystore key (non-expor
   treated as a secure sandbox for untrusted or malicious apps.
 
 ### Honest limitations (read this)
-- **The virtual space, Home page and launcher picker are unverified on real hardware by this
-  build.** No device or emulator run was performed for v1.1.1 (emulators were intentionally avoided
-  because of low RAM, and no physical device is attached), so runtime behaviour (cloning, launching
-  apps such as ChatGPT/Discord, the black-screen fixes, split APKs, hidden-API bypass on Android
-  15/16, foreground service limits, guest icons and launcher launching) has not been exercised
-  end-to-end. Verification was: compilation, **28 passing JVM unit tests** (expression engine, PIN
-  lockout, calculator helpers, vault crypto, and `ClientTransactionHandler` API 28–36 binary
-  signatures/proxy overrides), a release build, merged-manifest inspection, `zipalign` and
-  `apksigner` verification. Please report device results via GitHub Issues.
+- **The virtual space launch path is unverified on real hardware by the maintainer.** No device or
+  emulator run was performed for v1.1.2 (emulators were intentionally avoided because of low RAM,
+  and no physical device is attached). A user's real-device test of v1.1.1 confirmed that the Home
+  page, vault counts, cloned-app grid, Lawnchair detection in the Launcher card and the cloned-app
+  list rendered, and reported that launching Clock failed with the v1.1.1 snackbar
+  `The cloned app could not be prepared: NullPointerException`; v1.1.2 targets that failure and
+  adds step-level diagnostics, but its launch/split-APK fixes have not yet been confirmed on a
+  device. Other runtime behaviour (cloning apps such as ChatGPT/Discord, hidden-API bypass on
+  Android 15/16, foreground service limits, guest icons, `FLAG_SECURE` handoff and launcher
+  launching) likewise remains untested end-to-end. Verification for v1.1.2 was: compilation,
+  **41 passing JVM unit tests** (expression engine, PIN lockout, calculator helpers, vault crypto,
+  `ClientTransactionHandler` API 28–36 binary signatures/proxy overrides, and 13 launch
+  diagnostics / task-id / split-metadata tests), a signed release build, merged-manifest
+  inspection, `zipalign` and `apksigner` verification. Please report device results via GitHub
+  Issues.
 - **Not a system-level app hider or a full launcher replacement.** Cloning an app does not hide or
   uninstall the copy on your phone, does not hide CalcVault itself beyond its `Calculator`
   label/icon, and does not stop Android recents or notifications from showing cloned apps. The
@@ -236,10 +256,12 @@ PIN-wrapped blob ──RSA-2048 OAEP-SHA256 with Android Keystore key (non-expor
   quirks, and Android 15+ foreground-service restrictions. Apps with root/emulator/tamper checks,
   Play Integrity requirements or Google sign-in/purchases (for example parts of ChatGPT, Discord,
   or anything bought through Google Play) will usually refuse to run or crash. If a cloned app still
-  opens to a black screen, please capture `adb logcat` lines for `CalcVault`,
-  `TransactionHandlerProxy`, `TransactionHandlerStub`, `HCallbackStub`, `ActivityTaskManager`,
-  `AndroidRuntime`, `VirtualCore` and `Background activity launch` around the launch and open an
-  issue with your Android version and device model.
+  fails, note the exact snackbar text (it names the failing step from v1.1.2) and capture
+  `adb logcat` lines for `CalcVault`, `TransactionHandlerProxy`, `TransactionHandlerStub`,
+  `HCallbackStub`, `VClientImpl`, `VirtualActivityStack`, `VActivityManager`, `VirtualCore`,
+  `PackageParserCompat`, `HiddenApiBypass`, `ActivityTaskManager`, `AndroidRuntime` and
+  `Background activity launch` around the launch, then open an issue with your Android version,
+  device model/ROM and the app's package name.
 - **PIN only** — no biometrics, no duress PIN, no secure export/backup. A forgotten PIN cannot be
   recovered.
 - **Flash storage** does not guarantee physical erasure of deleted ciphertext or deleted virtual
@@ -338,7 +360,7 @@ app/src/main/java/io/github/maltsoup/calcvault/
   ui/vault/Viewers.kt          # encrypted photo viewer + video player
   ui/vault/SettingsTab.kt      # settings, change PIN, stats, launcher
   ui/theme/Theme.kt            # Material You + fallback palette
-app/src/test/java/...          # engine, throttle, helper, vault and transaction-handler signature tests
+app/src/test/java/...          # engine, throttle, helper, vault, transaction-handler signature, launch-diagnostics and split-metadata tests
 virtualapp/                    # patched VirtualApp library module (see its README.md)
 scripts/                       # keystore generator, VirtualApp native rebuild script
 ```

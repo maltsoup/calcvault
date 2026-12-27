@@ -22,6 +22,9 @@ public class StubActivityRecord  {
         }
 
         public StubActivityRecord(Intent stub) {
+            if (stub == null) {
+                return;
+            }
             this.intent = stub.getParcelableExtra("_VA_|_intent_");
             this.info = stub.getParcelableExtra("_VA_|_info_");
             this.caller = stub.getParcelableExtra("_VA_|_caller_");

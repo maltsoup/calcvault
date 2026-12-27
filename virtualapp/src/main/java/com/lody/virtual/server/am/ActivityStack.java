@@ -19,11 +19,13 @@ import com.lody.virtual.client.stub.VASettings;
 import com.lody.virtual.helper.utils.ArrayUtils;
 import com.lody.virtual.helper.utils.ClassUtils;
 import com.lody.virtual.helper.utils.ComponentUtils;
+import com.lody.virtual.helper.utils.VLog;
 import com.lody.virtual.remote.AppTaskInfo;
 import com.lody.virtual.remote.StubActivityRecord;
 
 import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
 import java.util.ListIterator;
 
 import mirror.android.app.ActivityManagerNative;
@@ -41,6 +43,8 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
  */
 
 /* package */ class ActivityStack {
+
+    private static final String TAG = "VirtualActivityStack";
 
     private final ActivityManager mAM;
     private final VActivityManagerService mService;
@@ -92,6 +96,9 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
     }
 
     private TaskRecord findTaskByAffinityLocked(int userId, String affinity) {
+        if (affinity == null) {
+            return null;
+        }
         for (int i = 0; i < this.mHistory.size(); i++) {
             TaskRecord r = this.mHistory.valueAt(i);
             if (userId == r.userId && affinity.equals(r.affinity)) {
@@ -102,9 +109,17 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
     }
 
     private TaskRecord findTaskByIntentLocked(int userId, Intent intent) {
+        if (intent == null) {
+            return null;
+        }
+        ComponentName component = intent.getComponent();
+        if (component == null) {
+            return null;
+        }
         for (int i = 0; i < this.mHistory.size(); i++) {
             TaskRecord r = this.mHistory.valueAt(i);
-            if (userId == r.userId && r.taskRoot != null && intent.getComponent().equals(r.taskRoot.getComponent())) {
+            if (userId == r.userId && r.taskRoot != null
+                    && component.equals(r.taskRoot.getComponent())) {
                 return r;
             }
         }
@@ -179,9 +194,22 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
      * as well. A new TaskRecord will be recreated in `onActivityCreated`
      */
     private void optimizeTasksLocked() {
-        // noinspection deprecation
-        ArrayList<ActivityManager.RecentTaskInfo> recentTask = new ArrayList<>(mAM.getRecentTasks(Integer.MAX_VALUE,
-                ActivityManager.RECENT_WITH_EXCLUDED | ActivityManager.RECENT_IGNORE_UNAVAILABLE));
+        if (mAM == null) {
+            return;
+        }
+        List<ActivityManager.RecentTaskInfo> recentTasks;
+        try {
+            // noinspection deprecation
+            recentTasks = mAM.getRecentTasks(Integer.MAX_VALUE,
+                    ActivityManager.RECENT_WITH_EXCLUDED | ActivityManager.RECENT_IGNORE_UNAVAILABLE);
+        } catch (Throwable e) {
+            VLog.w(TAG, "Could not read recent tasks; keeping virtual task history", e);
+            return;
+        }
+        if (recentTasks == null) {
+            return;
+        }
+        ArrayList<ActivityManager.RecentTaskInfo> recentTask = new ArrayList<>(recentTasks);
         int N = mHistory.size();
         while (N-- > 0) {
             TaskRecord task = mHistory.valueAt(N);
@@ -189,7 +217,7 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
             boolean taskAlive = false;
             while (iterator.hasNext()) {
                 ActivityManager.RecentTaskInfo info = iterator.next();
-                if (info.id == task.taskId) {
+                if (info != null && info.id == task.taskId) {
                     taskAlive = true;
                     iterator.remove();
                     break;
@@ -203,6 +231,11 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
 
 
     int startActivitiesLocked(int userId, Intent[] intents, ActivityInfo[] infos, String[] resolvedTypes, IBinder token, Bundle options) {
+        if (intents == null || infos == null || intents.length == 0
+                || intents.length != infos.length || intents[0] == null || infos[0] == null) {
+            VLog.w(TAG, "Ignoring startActivities with incomplete intent/info arrays");
+            return 0;
+        }
         optimizeTasksLocked();
         ReuseTarget reuseTarget = ReuseTarget.CURRENT;
         Intent intent = intents[0];
@@ -259,6 +292,10 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
     private Intent[] startActivitiesProcess(int userId, Intent[] intents, ActivityInfo[] infos, ActivityRecord resultTo) {
         Intent[] destIntents = new Intent[intents.length];
         for (int i = 0; i < intents.length; i++) {
+            if (intents[i] == null || infos[i] == null) {
+                VLog.w(TAG, "Skipping incomplete startActivities entry at index " + i);
+                continue;
+            }
             destIntents[i] = startActivityProcess(userId, resultTo, intents[i], infos[i]);
         }
         return destIntents;
@@ -267,6 +304,10 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
 
     int startActivityLocked(int userId, Intent intent, ActivityInfo info, IBinder resultTo, Bundle options,
                             String resultWho, int requestCode) {
+        if (intent == null || info == null) {
+            VLog.w(TAG, "Ignoring startActivity with missing intent or activity info");
+            return 0;
+        }
         optimizeTasksLocked();
 
         Intent destIntent;
@@ -436,8 +477,8 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
                     public void run() {
                         try {
                             r.process.client.finishActivity(r.token);
-                        } catch (RemoteException e) {
-                            e.printStackTrace();
+                        } catch (Throwable e) {
+                            VLog.w(TAG, "Could not finish marked virtual activity", e);
                         }
                     }
                 });
@@ -557,6 +598,10 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
     }
 
     private Intent startActivityProcess(int userId, ActivityRecord sourceRecord, Intent intent, ActivityInfo info) {
+        if (intent == null || info == null || info.packageName == null) {
+            VLog.w(TAG, "Cannot start activity process without intent, info and package name");
+            return null;
+        }
         intent = new Intent(intent);
         ProcessRecord targetApp = mService.startProcessIfNeedLocked(info.processName, userId, info.packageName);
         if (targetApp == null) {
@@ -577,6 +622,10 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
 
     void onActivityCreated(ProcessRecord targetApp, ComponentName component, ComponentName caller, IBinder token,
                            Intent taskRoot, String affinity, int taskId, int launchMode, int flags) {
+        if (targetApp == null || component == null || token == null) {
+            VLog.w(TAG, "Ignoring onActivityCreated with missing process, component or token");
+            return;
+        }
         synchronized (mHistory) {
             optimizeTasksLocked();
             TaskRecord task = mHistory.get(taskId);

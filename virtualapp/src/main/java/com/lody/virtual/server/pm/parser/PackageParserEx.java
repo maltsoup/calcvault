@@ -37,6 +37,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
+import mirror.android.content.pm.ApplicationInfoHidden;
 import mirror.android.content.pm.ApplicationInfoL;
 import mirror.android.content.pm.ApplicationInfoN;
 
@@ -321,8 +322,11 @@ public class PackageParserEx {
         ai.publicSourceDir = ps.apkPath;
         ai.sourceDir = ps.apkPath;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            ai.splitSourceDirs = ps.splitCodePaths;
-            ai.splitPublicSourceDirs = ps.splitCodePaths;
+            normalizeSplitMetadata(ps, p, ai);
+            // Keep the cached package's split fields aligned with the normalized metadata
+            // (heals caches written before install-time split path alignment).
+            p.splitNames = ai.splitNames;
+            p.splitCodePaths = ai.splitSourceDirs;
 
             ApplicationInfoL.scanSourceDir.set(ai, ai.dataDir);
             ApplicationInfoL.scanPublicSourceDir.set(ai, ai.dataDir);
@@ -344,6 +348,48 @@ public class PackageParserEx {
                 }
             }
             ai.sharedLibraryFiles = sharedLibraryFiles;
+        }
+    }
+
+    /**
+     * Ensures the ApplicationInfo handed to the framework never contains partial split
+     * metadata. A mismatch used to leave null split paths/names that crashed LoadedApk on
+     * Android 14-16.
+     */
+    private static void normalizeSplitMetadata(PackageSetting ps, VPackage p, ApplicationInfo ai) {
+        String[] splitNames = p.splitNames;
+        String[] splitPaths = ps.splitCodePaths;
+        String[] loaderNames = ApplicationInfoHidden.splitClassLoaderNames != null
+                ? ApplicationInfoHidden.splitClassLoaderNames.get(ai) : null;
+        int privateFlags = ApplicationInfoHidden.privateFlags != null
+                ? ApplicationInfoHidden.privateFlags.get(ai) : 0;
+        boolean isolatedRequested = (privateFlags
+                & SplitApkMetadata.PRIVATE_FLAG_ISOLATED_SPLIT_LOADING) != 0;
+        Object dependencies = ApplicationInfoHidden.splitDependencies != null
+                ? ApplicationInfoHidden.splitDependencies.get(ai) : null;
+
+        SplitApkMetadata.Normalized normalized = SplitApkMetadata.normalize(
+                splitNames, splitPaths, loaderNames, isolatedRequested, dependencies != null);
+        if (normalized.problem != null) {
+            VLog.w(TAG, "Ignoring inconsistent split metadata for " + p.packageName + ": "
+                    + normalized.problem);
+        }
+
+        ai.splitNames = normalized.splitNames;
+        ai.splitSourceDirs = normalized.splitSourceDirs;
+        ai.splitPublicSourceDirs = normalized.splitSourceDirs;
+        if (ApplicationInfoHidden.splitClassLoaderNames != null) {
+            ApplicationInfoHidden.splitClassLoaderNames.set(ai, normalized.splitClassLoaderNames);
+        }
+        if (!normalized.isolatedSplitLoadingAllowed) {
+            if (dependencies != null && ApplicationInfoHidden.splitDependencies != null) {
+                ApplicationInfoHidden.splitDependencies.set(ai, null);
+            }
+            if (isolatedRequested && ApplicationInfoHidden.privateFlags != null) {
+                int clearedFlags = privateFlags
+                        & ~SplitApkMetadata.PRIVATE_FLAG_ISOLATED_SPLIT_LOADING;
+                ApplicationInfoHidden.privateFlags.set(ai, clearedFlags);
+            }
         }
     }
 

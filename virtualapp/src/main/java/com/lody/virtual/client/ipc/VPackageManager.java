@@ -16,6 +16,7 @@ import android.os.RemoteException;
 import com.lody.virtual.client.core.VirtualCore;
 import com.lody.virtual.client.env.VirtualRuntime;
 import com.lody.virtual.helper.compat.BuildCompat;
+import com.lody.virtual.helper.utils.SharedLibraries;
 import com.lody.virtual.server.IPackageInstaller;
 import com.lody.virtual.server.IPackageManager;
 
@@ -211,35 +212,29 @@ public class VPackageManager {
             if (!new File(APACHE_LEGACY).exists()) {
                 APACHE_LEGACY = "/system/framework/org.apache.http.legacy.jar";
             }
-            List<String> sharedLibraries = getInterface().getSharedLibraries(packageName);
-            boolean forceAdd = sharedLibraries.contains("org.apache.http.legacy");
+            List<String> sharedLibraries = null;
+            try {
+                sharedLibraries = getInterface().getSharedLibraries(packageName);
+            } catch (Throwable e) {
+                try {
+                    android.util.Log.w("VPackageManager",
+                            "Could not query shared libraries for " + packageName, e);
+                } catch (Throwable ignored) {
+                }
+            }
+            boolean forceAdd = sharedLibraries != null
+                    && sharedLibraries.contains("org.apache.http.legacy");
 
             // https://cs.android.com/android/platform/superproject/+/master:frameworks/base/services/core/java/com/android/server/pm/parsing/library/OrgApacheHttpLegacyUpdater.java;l=36?q=OrgApacheHttpLegacyUpdater&ss=android%2Fplatform%2Fsuperproject:frameworks%2Fbase%2Fservices%2Fcore%2Fjava%2Fcom%2Fandroid%2Fserver%2Fpm%2Fparsing%2Flibrary%2F
             if (android.os.Build.VERSION.SDK_INT >= P && info.targetSdkVersion < P || forceAdd) {
-                String[] newSharedLibraryFiles;
-                if (info.sharedLibraryFiles == null) {
-                    newSharedLibraryFiles = new String[]{APACHE_LEGACY};
-                } else {
-                    int newLength = info.sharedLibraryFiles.length + 1;
-                    newSharedLibraryFiles = new String[newLength];
-                    System.arraycopy(info.sharedLibraryFiles, 0, newSharedLibraryFiles, 0, newLength - 1);
-                    newSharedLibraryFiles[newLength - 1] = APACHE_LEGACY;
-                }
-                info.sharedLibraryFiles = newSharedLibraryFiles;
+                info.sharedLibraryFiles = SharedLibraries.appendIfMissing(
+                        info.sharedLibraryFiles, APACHE_LEGACY);
             }
 
             String TEST_BASE = "/system/framework/android.test.base.jar";
             if (BuildCompat.isR() && new File(TEST_BASE).exists()) {
-                String[] newSharedLibraryFiles;
-                if (info.sharedLibraryFiles == null) {
-                    newSharedLibraryFiles = new String[]{TEST_BASE};
-                } else {
-                    int newLength = info.sharedLibraryFiles.length + 1;
-                    newSharedLibraryFiles = new String[newLength];
-                    System.arraycopy(info.sharedLibraryFiles, 0, newSharedLibraryFiles, 0, newLength - 1);
-                    newSharedLibraryFiles[newLength - 1] = TEST_BASE;
-                }
-                info.sharedLibraryFiles = newSharedLibraryFiles;
+                info.sharedLibraryFiles = SharedLibraries.appendIfMissing(
+                        info.sharedLibraryFiles, TEST_BASE);
             }
             return info;
         } catch (RemoteException e) {

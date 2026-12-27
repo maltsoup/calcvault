@@ -25,6 +25,7 @@ import com.lody.virtual.server.am.VActivityManagerService;
 import com.lody.virtual.server.interfaces.IAppRequestListener;
 import com.lody.virtual.server.interfaces.IPackageObserver;
 import com.lody.virtual.server.pm.parser.PackageParserEx;
+import com.lody.virtual.server.pm.parser.SplitApkMetadata;
 import com.lody.virtual.server.pm.parser.VPackage;
 
 import java.io.File;
@@ -196,6 +197,13 @@ public class VAppManagerService extends IAppManager.Stub {
         if (pkg == null || pkg.packageName == null) {
             return InstallResult.makeFailure("Unable to parse the package: " + path);
         }
+        String splitProblem = SplitApkMetadata.validateForInstall(
+                pkg.splitNames, pkg.splitCodePaths);
+        if (splitProblem != null) {
+            VLog.w(TAG, "Rejecting install of " + pkg.packageName
+                    + " because split metadata is invalid: " + splitProblem);
+            return InstallResult.makeFailure("Invalid split APK metadata: " + splitProblem);
+        }
         InstallResult res = new InstallResult();
         res.packageName = pkg.packageName;
         // PackageCache holds all packages, try to check if we need to update.
@@ -250,7 +258,7 @@ public class VAppManagerService extends IAppManager.Stub {
 
             packageFile = privatePackageFile;
 
-            if (pkg.splitNames != null) {
+            if (pkg.splitNames != null && pkg.splitNames.length > 0) {
                 int length = pkg.splitNames.length;
                 splitCodePaths = new String[length];
 
@@ -258,7 +266,11 @@ public class VAppManagerService extends IAppManager.Stub {
                     String splitName = pkg.splitNames[i];
                     File privateSplitFile = new File(appDir, splitName + ".apk");
                     try {
-                        FileUtils.copyFile(new File(pkg.splitCodePaths[i]), privateSplitFile);
+                        File sourceSplit = new File(pkg.splitCodePaths[i]);
+                        if (!sourceSplit.isFile()) {
+                            return InstallResult.makeFailure("Split APK is missing: " + splitName);
+                        }
+                        FileUtils.copyFile(sourceSplit, privateSplitFile);
 
                         // copy lib in split apk
                         NativeLibraryHelperCompat.copyNativeBinaries(privateSplitFile, libDir);
@@ -297,6 +309,9 @@ public class VAppManagerService extends IAppManager.Stub {
             }
         }
         ps.splitCodePaths = splitCodePaths;
+        // Keep the cached package's split paths aligned with the private copies actually
+        // installed under appDir (the parser initially saw the temporary import directory).
+        pkg.splitCodePaths = splitCodePaths;
         PackageParserEx.savePackageCache(pkg);
         PackageCacheManager.put(pkg, ps);
         mPersistenceLayer.save();

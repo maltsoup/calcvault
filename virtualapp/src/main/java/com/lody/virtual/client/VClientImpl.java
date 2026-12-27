@@ -44,6 +44,7 @@ import com.lody.virtual.client.ipc.VirtualStorageManager;
 import com.lody.virtual.client.stub.VASettings;
 import com.lody.virtual.helper.compat.BuildCompat;
 import com.lody.virtual.helper.compat.StorageManagerCompat;
+import com.lody.virtual.helper.utils.LaunchDiagnostics;
 import com.lody.virtual.helper.utils.Reflect;
 import com.lody.virtual.helper.utils.VLog;
 import com.lody.virtual.os.VEnvironment;
@@ -64,6 +65,7 @@ import java.util.Set;
 
 import dalvik.system.DelegateLastClassLoader;
 import me.weishu.exposed.ExposedBridge;
+import mirror.android.app.ActivityManagerNative;
 import mirror.android.app.ActivityThread;
 import mirror.android.app.ActivityThreadNMR1;
 import mirror.android.app.ContextImpl;
@@ -111,14 +113,19 @@ public final class VClientImpl extends IVClient.Stub {
     }
 
     public boolean isBound() {
-        return mBoundApplication != null;
+        AppBindData data = mBoundApplication;
+        return data != null && data.appInfo != null;
     }
 
     public VDeviceInfo getDeviceInfo() {
         if (deviceInfo == null) {
             synchronized (this) {
                 if (deviceInfo == null) {
-                    deviceInfo = VDeviceManager.get().getDeviceInfo(getUserId(vuid));
+                    try {
+                        deviceInfo = VDeviceManager.get().getDeviceInfo(getUserId(vuid));
+                    } catch (Throwable e) {
+                        VLog.w(TAG, "Could not load virtual device info", e);
+                    }
                 }
             }
         }
@@ -130,12 +137,21 @@ public final class VClientImpl extends IVClient.Stub {
     }
 
     public String getCurrentPackage() {
-        return mBoundApplication != null ?
-                mBoundApplication.appInfo.packageName : VPackageManager.get().getNameForUid(getVUid());
+        AppBindData data = mBoundApplication;
+        if (data != null && data.appInfo != null && data.appInfo.packageName != null) {
+            return data.appInfo.packageName;
+        }
+        try {
+            return VPackageManager.get().getNameForUid(getVUid());
+        } catch (Throwable e) {
+            VLog.w(TAG, "Could not resolve current package name", e);
+            return null;
+        }
     }
 
     public ApplicationInfo getCurrentApplicationInfo() {
-        return mBoundApplication != null ? mBoundApplication.appInfo : null;
+        AppBindData data = mBoundApplication;
+        return data != null ? data.appInfo : null;
     }
 
     public CrashHandler getCrashHandler() {
@@ -161,17 +177,32 @@ public final class VClientImpl extends IVClient.Stub {
      * that was set up during bindApplication.
      */
     public Object getLoadedApk() {
-        return mBoundApplication != null ? mBoundApplication.info : null;
+        AppBindData data = mBoundApplication;
+        return data != null ? data.info : null;
     }
 
     public ClassLoader getClassLoader(ApplicationInfo appInfo) {
-        Context context = createPackageContext(appInfo.packageName);
-        return context.getClassLoader();
+        if (appInfo != null && appInfo.packageName != null) {
+            return getClassLoader(appInfo.packageName);
+        }
+        Application application = mInitialApplication;
+        ClassLoader classLoader = application != null ? application.getClassLoader() : null;
+        if (classLoader != null) {
+            return classLoader;
+        }
+        throw new IllegalStateException("Cloned app application info is unavailable");
     }
 
     public ClassLoader getClassLoader(String packageName) {
+        if (packageName == null || packageName.trim().isEmpty()) {
+            throw new IllegalArgumentException("Package name is unavailable");
+        }
         Context context = createPackageContext(packageName);
-        return context.getClassLoader();
+        ClassLoader classLoader = context.getClassLoader();
+        if (classLoader == null) {
+            throw new IllegalStateException("No class loader for cloned app " + packageName);
+        }
+        return classLoader;
     }
 
     private void sendMessage(int what, Object obj) {
@@ -294,8 +325,13 @@ public final class VClientImpl extends IVClient.Stub {
             VirtualRuntime.getUIHandler().post(new Runnable() {
                 @Override
                 public void run() {
-                    bindApplicationNoCheck(packageName, processName, lock);
-                    lock.open();
+                    try {
+                        bindApplicationNoCheck(packageName, processName, lock);
+                    } catch (Throwable e) {
+                        VLog.e(TAG, "Background application bind failed for " + packageName, e);
+                    } finally {
+                        lock.open();
+                    }
                 }
             });
             lock.block();
@@ -303,107 +339,156 @@ public final class VClientImpl extends IVClient.Stub {
     }
 
     private void bindApplicationNoCheck(String packageName, String processName, ConditionVariable lock) {
-        VDeviceInfo deviceInfo = getDeviceInfo();
-        if (processName == null) {
+        if (packageName == null || packageName.trim().isEmpty()) {
+            throw new IllegalArgumentException("Cloned app package name is unavailable");
+        }
+        if (processName == null || processName.trim().isEmpty()) {
             processName = packageName;
         }
         mTempLock = lock;
+        AppBindData data = null;
         try {
-            setupUncaughtHandler();
-        } catch (Throwable e) {
-            e.printStackTrace();
-        }
-        try {
-            fixInstalledProviders();
-        } catch (Throwable e) {
-            e.printStackTrace();
-        }
-        mirror.android.os.Build.SERIAL.set(deviceInfo.serial);
-        mirror.android.os.Build.DEVICE.set(Build.DEVICE.replace(" ", "_"));
-        ActivityThread.mInitialApplication.set(
-                VirtualCore.mainThread(),
-                null
-        );
-        AppBindData data = new AppBindData();
-        InstalledAppInfo info = VirtualCore.get().getInstalledAppInfo(packageName, 0);
-        if (info == null) {
-            new Exception("App not exist!").printStackTrace();
-            Process.killProcess(0);
-            System.exit(0);
-        }
-        data.appInfo = VPackageManager.get().getApplicationInfo(packageName, 0, getUserId(vuid));
-        data.processName = processName;
-        data.appInfo.processName = processName;
-        data.providers = VPackageManager.get().queryContentProviders(processName, getVUid(), PackageManager.GET_META_DATA);
-        VLog.i(TAG, String.format("Binding application %s, (%s)", data.appInfo.packageName, data.processName));
-        mBoundApplication = data;
-        VirtualRuntime.setupRuntime(data.processName, data.appInfo);
-        int targetSdkVersion = data.appInfo.targetSdkVersion;
-        if (targetSdkVersion < Build.VERSION_CODES.GINGERBREAD) {
-            StrictMode.ThreadPolicy newPolicy = new StrictMode.ThreadPolicy.Builder(StrictMode.getThreadPolicy()).permitNetwork().build();
-            StrictMode.setThreadPolicy(newPolicy);
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && targetSdkVersion < Build.VERSION_CODES.LOLLIPOP) {
-            mirror.android.os.Message.updateCheckRecycle.call(targetSdkVersion);
-        }
-        if (VASettings.ENABLE_IO_REDIRECT) {
-            startIOUniformer();
-        }
-        NativeEngine.launchEngine();
-        Object mainThread = VirtualCore.mainThread();
-        NativeEngine.startDexOverride();
-        Context context = createPackageContext(data.appInfo.packageName);
-        try {
-            // anti-virus, fuck ESET-NOD32: a variant of Android/AdDisplay.AdLock.AL potentially unwanted
-            // we can make direct call... use reflect to bypass.
-            // System.setProperty("java.io.tmpdir", context.getCacheDir().getAbsolutePath());
-            System.class.getDeclaredMethod("setProperty", String.class, String.class)
-                    .invoke(null, "java.io.tmpdir", context.getCacheDir().getAbsolutePath());
-        } catch (Throwable ignored) {
-            VLog.e(TAG, "set tmp dir error:", ignored);
-        }
-
-        File codeCacheDir;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            codeCacheDir = context.getCodeCacheDir();
-        } else {
-            codeCacheDir = context.getCacheDir();
-        }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
-            if (HardwareRenderer.setupDiskCache != null) {
-                HardwareRenderer.setupDiskCache.call(codeCacheDir);
+            try {
+                setupUncaughtHandler();
+            } catch (Throwable e) {
+                VLog.w(TAG, "Could not install uncaught-exception safety net", e);
             }
-        } else {
-            if (ThreadedRenderer.setupDiskCache != null) {
-                ThreadedRenderer.setupDiskCache.call(codeCacheDir);
+            try {
+                fixInstalledProviders();
+            } catch (Throwable e) {
+                VLog.w(TAG, "Could not patch installed providers", e);
             }
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            if (RenderScriptCacheDir.setupDiskCache != null) {
-                RenderScriptCacheDir.setupDiskCache.call(codeCacheDir);
+
+            VDeviceInfo deviceInfo = getDeviceInfo();
+            if (deviceInfo == null) {
+                throw new IllegalStateException("Virtual device info is unavailable");
             }
-        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
-            if (RenderScript.setupDiskCache != null) {
-                RenderScript.setupDiskCache.call(codeCacheDir);
+            if (deviceInfo.serial != null && mirror.android.os.Build.SERIAL != null) {
+                mirror.android.os.Build.SERIAL.set(deviceInfo.serial);
             }
-        }
-        Object boundApp = fixBoundApp(mBoundApplication);
-        mBoundApplication.info = ContextImpl.mPackageInfo.get(context);
-        mirror.android.app.ActivityThread.AppBindData.info.set(boundApp, data.info);
-        VMRuntime.setTargetSdkVersion.call(VMRuntime.getRuntime.call(), data.appInfo.targetSdkVersion);
+            if (Build.DEVICE != null && mirror.android.os.Build.DEVICE != null) {
+                mirror.android.os.Build.DEVICE.set(Build.DEVICE.replace(" ", "_"));
+            }
+            Object mainThread = VirtualCore.mainThread();
+            if (mainThread == null) {
+                throw new IllegalStateException("ActivityThread is unavailable");
+            }
+            if (ActivityThread.mInitialApplication != null) {
+                ActivityThread.mInitialApplication.set(mainThread, null);
+            }
 
-        boolean conflict = SpecialComponentList.ConflictInstrumentation.isConflictingInstrumentation(packageName);
-        if (!conflict) {
-            InvocationStubManager.getInstance().checkEnv(AppInstrumentation.class);
-        }
+            data = new AppBindData();
+            data.processName = processName;
+            InstalledAppInfo info = VirtualCore.get().getInstalledAppInfo(packageName, 0);
+            if (info == null) {
+                throw new IllegalStateException("Cloned app is no longer installed: " + packageName);
+            }
+            ApplicationInfo appInfo = VPackageManager.get().getApplicationInfo(packageName, 0, getUserId(vuid));
+            if (appInfo == null) {
+                throw new IllegalStateException("Application info is unavailable for " + packageName);
+            }
+            data.appInfo = appInfo;
+            appInfo.processName = processName;
+            try {
+                data.providers = VPackageManager.get().queryContentProviders(
+                        processName, getVUid(), PackageManager.GET_META_DATA);
+            } catch (Throwable e) {
+                VLog.w(TAG, "Could not query content providers for " + processName, e);
+                data.providers = null;
+            }
+            VLog.i(TAG, String.format("Binding application %s, (%s)",
+                    appInfo.packageName, data.processName));
+            mBoundApplication = data;
+            VirtualRuntime.setupRuntime(data.processName, data.appInfo);
+            int targetSdkVersion = data.appInfo.targetSdkVersion;
+            if (targetSdkVersion < Build.VERSION_CODES.GINGERBREAD) {
+                StrictMode.ThreadPolicy newPolicy = new StrictMode.ThreadPolicy.Builder(StrictMode.getThreadPolicy()).permitNetwork().build();
+                StrictMode.setThreadPolicy(newPolicy);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && targetSdkVersion < Build.VERSION_CODES.LOLLIPOP) {
+                if (mirror.android.os.Message.updateCheckRecycle != null) {
+                    mirror.android.os.Message.updateCheckRecycle.call(targetSdkVersion);
+                }
+            }
+            if (VASettings.ENABLE_IO_REDIRECT) {
+                try {
+                    startIOUniformer();
+                } catch (Throwable e) {
+                    VLog.w(TAG, "I/O redirection unavailable for " + packageName, e);
+                }
+            }
+            NativeEngine.launchEngine();
+            NativeEngine.startDexOverride();
+            Context context = createPackageContext(data.appInfo.packageName);
+            try {
+                // anti-virus, fuck ESET-NOD32: a variant of Android/AdDisplay.AdLock.AL potentially unwanted
+                // we can make direct call... use reflect to bypass.
+                // System.setProperty("java.io.tmpdir", context.getCacheDir().getAbsolutePath());
+                File cacheDir = context.getCacheDir();
+                if (cacheDir != null) {
+                    System.class.getDeclaredMethod("setProperty", String.class, String.class)
+                            .invoke(null, "java.io.tmpdir", cacheDir.getAbsolutePath());
+                }
+            } catch (Throwable ignored) {
+                VLog.e(TAG, "set tmp dir error:", ignored);
+            }
 
-        ApplicationInfo applicationInfo = LoadedApk.mApplicationInfo.get(data.info);
-        if (Build.VERSION.SDK_INT >= 26 && applicationInfo.splitNames == null) {
-            applicationInfo.splitNames = new String[1];
-        }
+            File codeCacheDir = null;
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    codeCacheDir = context.getCodeCacheDir();
+                } else {
+                    codeCacheDir = context.getCacheDir();
+                }
+            } catch (Throwable e) {
+                VLog.w(TAG, "Code cache directory unavailable for " + packageName, e);
+            }
+            if (codeCacheDir != null) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+                    if (HardwareRenderer.setupDiskCache != null) {
+                        HardwareRenderer.setupDiskCache.call(codeCacheDir);
+                    }
+                } else {
+                    if (ThreadedRenderer.setupDiskCache != null) {
+                        ThreadedRenderer.setupDiskCache.call(codeCacheDir);
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    if (RenderScriptCacheDir.setupDiskCache != null) {
+                        RenderScriptCacheDir.setupDiskCache.call(codeCacheDir);
+                    }
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
+                    if (RenderScript.setupDiskCache != null) {
+                        RenderScript.setupDiskCache.call(codeCacheDir);
+                    }
+                }
+            }
+            Object boundApp = fixBoundApp(mBoundApplication);
+            data.info = ContextImpl.mPackageInfo.get(context);
+            if (data.info == null) {
+                throw new IllegalStateException("Cloned app package was not loaded: " + packageName);
+            }
+            if (boundApp != null && mirror.android.app.ActivityThread.AppBindData.info != null) {
+                mirror.android.app.ActivityThread.AppBindData.info.set(boundApp, data.info);
+            }
+            Object vmRuntime = VMRuntime.getRuntime != null ? VMRuntime.getRuntime.call() : null;
+            if (vmRuntime != null && VMRuntime.setTargetSdkVersion != null) {
+                VMRuntime.setTargetSdkVersion.call(vmRuntime, data.appInfo.targetSdkVersion);
+            } else {
+                VLog.w(TAG, "VMRuntime unavailable; skipping target SDK override");
+            }
 
+            boolean conflict = SpecialComponentList.ConflictInstrumentation.isConflictingInstrumentation(packageName);
+            if (!conflict) {
+                InvocationStubManager.getInstance().checkEnv(AppInstrumentation.class);
+            }
 
-        boolean enableXposed = VirtualCore.get().isXposedEnabled();
+            ApplicationInfo applicationInfo = LoadedApk.mApplicationInfo.get(data.info);
+            if (applicationInfo == null) {
+                throw new IllegalStateException("Loaded application info is unavailable for " + packageName);
+            }
+
+            boolean enableXposed = VirtualCore.get().isXposedEnabled();
         // On Android 14+ (API 34+), Epic/SandHook may crash due to ART changes.
         // Xposed is disabled by default on API 34+ via auto-created .disable_xposed file.
         // Users can re-enable from Settings at their own risk.
@@ -424,114 +509,161 @@ public final class VClientImpl extends IVClient.Stub {
             VLog.w(TAG, "Xposed is disable..");
         }
 
-        ClassLoader cl = LoadedApk.getClassLoader.call(data.info);
-        if (BuildCompat.isS()) {
-            ClassLoader parent = cl.getParent();
-            // Inject android.test.base into parent chain
-            parent = new DelegateLastClassLoader("/system/framework/android.test.base.jar", parent);
-            // Inject org.apache.http.legacy for apps that need it (targetSdk < 28 or uses-library declared)
-            if (data.appInfo.sharedLibraryFiles != null) {
-                for (String lib : data.appInfo.sharedLibraryFiles) {
-                    if (lib != null && lib.contains("org.apache.http.legacy")) {
-                        parent = new DelegateLastClassLoader(lib, parent);
-                        VLog.i(TAG, "Injected Apache HTTP legacy jar into ClassLoader: " + lib);
-                        break;
+            ClassLoader cl = LoadedApk.getClassLoader != null
+                    ? LoadedApk.getClassLoader.call(data.info) : null;
+            if (cl == null) {
+                cl = context.getClassLoader();
+            }
+            if (cl == null) {
+                throw new IllegalStateException("Class loader is unavailable for " + packageName);
+            }
+            if (BuildCompat.isS()) {
+                ClassLoader parent = cl.getParent();
+                // Inject android.test.base into parent chain
+                parent = new DelegateLastClassLoader("/system/framework/android.test.base.jar", parent);
+                // Inject org.apache.http.legacy for apps that need it (targetSdk < 28 or uses-library declared)
+                if (data.appInfo.sharedLibraryFiles != null) {
+                    for (String lib : data.appInfo.sharedLibraryFiles) {
+                        if (lib != null && lib.contains("org.apache.http.legacy")) {
+                            parent = new DelegateLastClassLoader(lib, parent);
+                            VLog.i(TAG, "Injected Apache HTTP legacy jar into ClassLoader: " + lib);
+                            break;
+                        }
                     }
                 }
-            }
-            Reflect.on(cl).set("parent", parent);
-        }
-
-        // Android P+ (API 28): Set the guest app's AppComponentFactory on the LoadedApk.
-        // This is critical for apps using Hilt/Dagger DI, which require AppComponentFactory
-        // to instantiate activities, services, etc. with injected dependencies.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && data.appInfo.appComponentFactory != null) {
-            try {
-                Object factory = cl.loadClass(data.appInfo.appComponentFactory).newInstance();
-                LoadedApk.mAppComponentFactory.set(data.info, factory);
-                VLog.i(TAG, "Set AppComponentFactory: " + data.appInfo.appComponentFactory);
-            } catch (Throwable e) {
-                VLog.w(TAG, "Failed to set AppComponentFactory: " + data.appInfo.appComponentFactory, e);
-            }
-        }
-
-        if (Build.VERSION.SDK_INT >= 30)
-            ApplicationConfig.setDefaultInstance.call(new Object[] { null });
-        mInitialApplication = LoadedApk.makeApplication.call(data.info, false, null);
-        if (Build.VERSION.SDK_INT >= 30 && mInitialApplication != null) {
-            // ActivityThread normally refreshes the process-wide network security configuration
-            // when binding an application. Virtual binding bypasses that path; renew it for the
-            // guest so TrustManagerFactory and per-app network security configs work.
-            try {
-                if (NetworkSecurityConfigProvider.handleNewApplication != null) {
-                    NetworkSecurityConfigProvider.handleNewApplication.call(mInitialApplication);
+                try {
+                    Reflect.on(cl).set("parent", parent);
+                } catch (Throwable e) {
+                    VLog.w(TAG, "Failed to inject compatibility libraries into parent ClassLoader", e);
                 }
-            } catch (Throwable e) {
-                VLog.w(TAG, "Failed to refresh network security configuration for " + packageName, e);
             }
-        }
 
-        // ExposedBridge.patchAppClassLoader(context);
+            // Android P+ (API 28): Set the guest app's AppComponentFactory on the LoadedApk.
+            // This is critical for apps using Hilt/Dagger DI, which require AppComponentFactory
+            // to instantiate activities, services, etc. with injected dependencies.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && data.appInfo.appComponentFactory != null) {
+                try {
+                    Object factory = cl.loadClass(data.appInfo.appComponentFactory).newInstance();
+                    LoadedApk.mAppComponentFactory.set(data.info, factory);
+                    VLog.i(TAG, "Set AppComponentFactory: " + data.appInfo.appComponentFactory);
+                } catch (Throwable e) {
+                    VLog.w(TAG, "Failed to set AppComponentFactory: " + data.appInfo.appComponentFactory, e);
+                }
+            }
 
-        mirror.android.app.ActivityThread.mInitialApplication.set(mainThread, mInitialApplication);
+            if (Build.VERSION.SDK_INT >= 30 && ApplicationConfig.setDefaultInstance != null) {
+                ApplicationConfig.setDefaultInstance.call(new Object[] { null });
+            }
+            mInitialApplication = LoadedApk.makeApplication.call(data.info, false, null);
+            if (mInitialApplication == null) {
+                throw new IllegalStateException("Cloned app could not create an Application instance");
+            }
+            if (Build.VERSION.SDK_INT >= 30) {
+                // ActivityThread normally refreshes the process-wide network security configuration
+                // when binding an application. Virtual binding bypasses that path; renew it for the
+                // guest so TrustManagerFactory and per-app network security configs work.
+                try {
+                    if (NetworkSecurityConfigProvider.handleNewApplication != null) {
+                        NetworkSecurityConfigProvider.handleNewApplication.call(mInitialApplication);
+                    }
+                } catch (Throwable e) {
+                    VLog.w(TAG, "Failed to refresh network security configuration for " + packageName, e);
+                }
+            }
 
-        // Ensure the Application's context has valid ApplicationInfo.
-        // On Android 15 + virtual environments, context.getApplicationInfo() can return null
-        // causing WebView/Chromium BuildInfo crash.
-        try {
-            ApplicationInfo appAI = mInitialApplication.getApplicationInfo();
-            if (appAI == null) {
-                VLog.w(TAG, "Application has null ApplicationInfo, fixing...");
-                Context appBase = mInitialApplication.getBaseContext();
-                if (appBase != null) {
-                    Object pkgInfo = ContextImpl.mPackageInfo.get(appBase);
-                    if (pkgInfo != null) {
-                        LoadedApk.mApplicationInfo.set(pkgInfo, data.appInfo);
+            // ExposedBridge.patchAppClassLoader(context);
+
+            if (ActivityThread.mInitialApplication != null) {
+                ActivityThread.mInitialApplication.set(mainThread, mInitialApplication);
+            }
+
+            // Ensure the Application's context has valid ApplicationInfo.
+            // On Android 15 + virtual environments, context.getApplicationInfo() can return null
+            // causing WebView/Chromium BuildInfo crash.
+            try {
+                ApplicationInfo appAI = mInitialApplication.getApplicationInfo();
+                if (appAI == null) {
+                    VLog.w(TAG, "Application has null ApplicationInfo, fixing...");
+                    Context appBase = mInitialApplication.getBaseContext();
+                    if (appBase != null) {
+                        Object pkgInfo = ContextImpl.mPackageInfo.get(appBase);
+                        if (pkgInfo != null) {
+                            LoadedApk.mApplicationInfo.set(pkgInfo, data.appInfo);
+                        }
                     }
                 }
+            } catch (Throwable e) {
+                VLog.e(TAG, "Failed to check/fix ApplicationInfo", e);
             }
-        } catch (Throwable e) {
-            VLog.e(TAG, "Failed to check/fix ApplicationInfo", e);
-        }
 
-        ContextFixer.fixContext(mInitialApplication);
+            try {
+                ContextFixer.fixContext(mInitialApplication);
+            } catch (Throwable e) {
+                VLog.w(TAG, "ContextFixer failed for " + packageName, e);
+            }
 
-        if (Build.VERSION.SDK_INT >= 24 && "com.tencent.mm:recovery".equals(processName)) {
-            fixWeChatRecovery(mInitialApplication);
-        }
-        if (data.providers != null) {
-            installContentProviders(mInitialApplication, data.providers);
-        }
-        if (lock != null) {
-            lock.open();
-            mTempLock = null;
-        }
-        VirtualCore.get().getComponentDelegate().beforeApplicationCreate(mInitialApplication);
-        try {
-            mInstrumentation.callApplicationOnCreate(mInitialApplication);
-            InvocationStubManager.getInstance().checkEnv(HCallbackStub.class);
-            if (conflict) {
-                InvocationStubManager.getInstance().checkEnv(AppInstrumentation.class);
+            if (Build.VERSION.SDK_INT >= 24 && "com.tencent.mm:recovery".equals(processName)) {
+                fixWeChatRecovery(mInitialApplication);
             }
-            Application createdApp = ActivityThread.mInitialApplication.get(mainThread);
-            if (createdApp != null) {
-                mInitialApplication = createdApp;
+            if (data.providers != null) {
+                installContentProviders(mInitialApplication, data.providers);
             }
-        } catch (Exception e) {
-            if (!mInstrumentation.onException(mInitialApplication, e)) {
-                // 1. tell ui that do not need wait use now.
-                notifyLaunchFailed("The cloned app crashed while starting");
-                // 2. tell vams that launch finish.
-                VActivityManager.get().appDoneExecuting();
+            // Release waiters before Application.onCreate so guest code that blocks on another
+            // thread entering bindApplication/acquireProviderClient cannot deadlock.
+            if (lock != null) {
+                if (mTempLock == lock) {
+                    mTempLock = null;
+                }
+                lock.open();
+            }
+            VirtualCore.get().getComponentDelegate().beforeApplicationCreate(mInitialApplication);
+            try {
+                mInstrumentation.callApplicationOnCreate(mInitialApplication);
+                InvocationStubManager.getInstance().checkEnv(HCallbackStub.class);
+                if (conflict) {
+                    InvocationStubManager.getInstance().checkEnv(AppInstrumentation.class);
+                }
+                Application createdApp = ActivityThread.mInitialApplication != null
+                        ? ActivityThread.mInitialApplication.get(mainThread) : null;
+                if (createdApp != null) {
+                    mInitialApplication = createdApp;
+                }
+            } catch (Exception e) {
+                if (!mInstrumentation.onException(mInitialApplication, e)) {
+                    // 1. tell ui that do not need wait use now.
+                    notifyLaunchFailed("The cloned app crashed while starting");
+                    // 2. tell vams that launch finish.
+                    VActivityManager.get().appDoneExecuting();
 
-                // 3. rethrow
-                throw new RuntimeException(
-                        "Unable to create application " + (mInitialApplication == null ? " [null application] " : mInitialApplication.getClass().getName())
-                                + ": " + e.toString(), e);
+                    // 3. rethrow
+                    throw new RuntimeException(
+                            "Unable to create application " + (mInitialApplication == null ? " [null application] " : mInitialApplication.getClass().getName())
+                                    + ": " + e.toString(), e);
+                }
+            }
+            VActivityManager.get().appDoneExecuting();
+            VirtualCore.get().getComponentDelegate().afterApplicationCreate(mInitialApplication);
+        } catch (Throwable t) {
+            if (mBoundApplication == data) {
+                mBoundApplication = null;
+            }
+            mInitialApplication = null;
+            VLog.e(TAG, "Failed to bind cloned app " + packageName, t);
+            if (t instanceof RuntimeException) {
+                throw (RuntimeException) t;
+            }
+            if (t instanceof Error) {
+                throw (Error) t;
+            }
+            throw new IllegalStateException("Unable to bind cloned app " + packageName + ": " + t, t);
+        } finally {
+            if (lock != null) {
+                if (mTempLock == lock) {
+                    mTempLock = null;
+                }
+                lock.open();
             }
         }
-        VActivityManager.get().appDoneExecuting();
-        VirtualCore.get().getComponentDelegate().afterApplicationCreate(mInitialApplication);
     }
 
     private void fixWeChatRecovery(Application app) {
@@ -612,12 +744,23 @@ public final class VClientImpl extends IVClient.Stub {
 
     @SuppressLint("SdCardPath")
     private void startIOUniformer() {
-        ApplicationInfo info = mBoundApplication.appInfo;
+        AppBindData bound = mBoundApplication;
+        ApplicationInfo info = bound != null ? bound.appInfo : null;
+        if (info == null || info.packageName == null || info.dataDir == null) {
+            VLog.w(TAG, "Skipping I/O redirection: bound application metadata is incomplete");
+            return;
+        }
         int userId = VUserHandle.myUserId();
-        String wifiMacAddressFile = deviceInfo.getWifiFile(userId).getPath();
-        NativeEngine.redirectDirectory("/sys/class/net/wlan0/address", wifiMacAddressFile);
-        NativeEngine.redirectDirectory("/sys/class/net/eth0/address", wifiMacAddressFile);
-        NativeEngine.redirectDirectory("/sys/class/net/wifi/address", wifiMacAddressFile);
+        VDeviceInfo device = getDeviceInfo();
+        if (device != null) {
+            File wifiFile = device.getWifiFile(userId);
+            if (wifiFile != null) {
+                String wifiMacAddressFile = wifiFile.getPath();
+                NativeEngine.redirectDirectory("/sys/class/net/wlan0/address", wifiMacAddressFile);
+                NativeEngine.redirectDirectory("/sys/class/net/eth0/address", wifiMacAddressFile);
+                NativeEngine.redirectDirectory("/sys/class/net/wifi/address", wifiMacAddressFile);
+            }
+        }
 
         NativeEngine.redirectDirectory("/data/data/" + info.packageName, info.dataDir);
         NativeEngine.redirectDirectory("/data/user/0/" + info.packageName, info.dataDir);
@@ -636,6 +779,8 @@ public final class VClientImpl extends IVClient.Stub {
                 Os.symlink(libPath, dataUserLib.getPath());
             } catch (ErrnoException e) {
                 VLog.w(TAG, "symlink error", e);
+            } catch (Throwable e) {
+                VLog.w(TAG, "virtual lib symlink failed", e);
             }
         }
 
@@ -739,38 +884,73 @@ public final class VClientImpl extends IVClient.Stub {
     }
 
     private Context createPackageContext(String packageName) {
-        try {
-            Context hostContext = VirtualCore.get().getContext();
-            return hostContext.createPackageContext(packageName, Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY);
-        } catch (PackageManager.NameNotFoundException e) {
-            e.printStackTrace();
-            VirtualRuntime.crash(new RemoteException());
+        if (packageName == null || packageName.trim().isEmpty()) {
+            throw new IllegalArgumentException("Package name is unavailable");
         }
-        throw new RuntimeException();
+        Context hostContext = VirtualCore.get().getContext();
+        if (hostContext == null) {
+            throw new IllegalStateException("Host context is unavailable");
+        }
+        try {
+            Context context = hostContext.createPackageContext(packageName,
+                    Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY);
+            if (context == null) {
+                throw new IllegalStateException("Package context was null for " + packageName);
+            }
+            return context;
+        } catch (PackageManager.NameNotFoundException e) {
+            throw new IllegalStateException("Package context unavailable for " + packageName, e);
+        }
     }
 
     private Object fixBoundApp(AppBindData data) {
+        if (data == null || data.appInfo == null) {
+            return null;
+        }
         Object thread = VirtualCore.mainThread();
-        Object boundApp = mirror.android.app.ActivityThread.mBoundApplication.get(thread);
-        mirror.android.app.ActivityThread.AppBindData.appInfo.set(boundApp, data.appInfo);
-        mirror.android.app.ActivityThread.AppBindData.processName.set(boundApp, data.processName);
-        mirror.android.app.ActivityThread.AppBindData.instrumentationName.set(
-                boundApp,
-                new ComponentName(data.appInfo.packageName, Instrumentation.class.getName())
-        );
-        ActivityThread.AppBindData.providers.set(boundApp, data.providers);
+        Object boundApp = thread != null && mirror.android.app.ActivityThread.mBoundApplication != null
+                ? mirror.android.app.ActivityThread.mBoundApplication.get(thread) : null;
+        if (boundApp == null) {
+            VLog.w(TAG, "ActivityThread.mBoundApplication is null; skipping host bind mirror updates");
+            return null;
+        }
+        if (mirror.android.app.ActivityThread.AppBindData.appInfo != null) {
+            mirror.android.app.ActivityThread.AppBindData.appInfo.set(boundApp, data.appInfo);
+        }
+        if (mirror.android.app.ActivityThread.AppBindData.processName != null) {
+            mirror.android.app.ActivityThread.AppBindData.processName.set(boundApp, data.processName);
+        }
+        if (mirror.android.app.ActivityThread.AppBindData.instrumentationName != null) {
+            mirror.android.app.ActivityThread.AppBindData.instrumentationName.set(
+                    boundApp,
+                    new ComponentName(data.appInfo.packageName, Instrumentation.class.getName())
+            );
+        }
+        if (ActivityThread.AppBindData.providers != null) {
+            ActivityThread.AppBindData.providers.set(boundApp, data.providers);
+        }
         return boundApp;
     }
 
     private void installContentProviders(Context app, List<ProviderInfo> providers) {
-        long origId = Binder.clearCallingIdentity();
+        if (app == null || providers == null) {
+            return;
+        }
         Object mainThread = VirtualCore.mainThread();
+        if (mainThread == null || ActivityThread.installProvider == null) {
+            VLog.w(TAG, "Skipping content provider installation: ActivityThread unavailable");
+            return;
+        }
+        long origId = Binder.clearCallingIdentity();
         try {
             for (ProviderInfo cpi : providers) {
+                if (cpi == null) {
+                    continue;
+                }
                 try {
                     ActivityThread.installProvider(mainThread, app, cpi, null);
                 } catch (Throwable e) {
-                    e.printStackTrace();
+                    VLog.w(TAG, "Failed to install provider " + cpi.authority, e);
                 }
             }
         } finally {
@@ -780,16 +960,30 @@ public final class VClientImpl extends IVClient.Stub {
 
     @Override
     public IBinder acquireProviderClient(ProviderInfo info) {
+        if (info == null) {
+            return null;
+        }
         if (mTempLock != null) {
             mTempLock.block();
         }
         if (!isBound()) {
-            VClientImpl.get().bindApplication(info.packageName, info.processName);
+            VClientImpl.get().bindApplication(info.packageName,
+                    info.processName != null ? info.processName : info.packageName);
+        }
+        if (!isBound() || info.authority == null || info.authority.isEmpty()) {
+            return null;
         }
         IInterface provider = null;
         String[] authorities = info.authority.split(";");
         String authority = authorities.length == 0 ? info.authority : authorities[0];
-        ContentResolver resolver = VirtualCore.get().getContext().getContentResolver();
+        Context hostContext = VirtualCore.get().getContext();
+        if (hostContext == null || authority == null || authority.isEmpty()) {
+            return null;
+        }
+        ContentResolver resolver = hostContext.getContentResolver();
+        if (resolver == null) {
+            return null;
+        }
         ContentProviderClient client = null;
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
@@ -809,39 +1003,61 @@ public final class VClientImpl extends IVClient.Stub {
 
     private void fixInstalledProviders() {
         clearSettingProvider();
-        Map clientMap = ActivityThread.mProviderMap.get(VirtualCore.mainThread());
-        for (Object clientRecord : clientMap.values()) {
-            if (BuildCompat.isOreo()) {
-                IInterface provider = ActivityThread.ProviderClientRecordJB.mProvider.get(clientRecord);
-                Object holder = ActivityThread.ProviderClientRecordJB.mHolder.get(clientRecord);
-                if (holder == null) {
-                    continue;
+        Object mainThread = VirtualCore.mainThread();
+        if (mainThread == null || ActivityThread.mProviderMap == null) {
+            return;
+        }
+        Map clientMap = ActivityThread.mProviderMap.get(mainThread);
+        if (clientMap == null || clientMap.isEmpty()) {
+            return;
+        }
+        List<Object> records = new ArrayList<>(clientMap.values());
+        for (Object clientRecord : records) {
+            if (clientRecord == null) {
+                continue;
+            }
+            try {
+                if (BuildCompat.isOreo()) {
+                    IInterface provider = ActivityThread.ProviderClientRecordJB.mProvider.get(clientRecord);
+                    Object holder = ActivityThread.ProviderClientRecordJB.mHolder.get(clientRecord);
+                    if (holder == null) {
+                        continue;
+                    }
+                    ProviderInfo info = ContentProviderHolderOreo.info.get(holder);
+                    if (info == null || info.authority == null) {
+                        continue;
+                    }
+                    if (!info.authority.startsWith(VASettings.STUB_CP_AUTHORITY)) {
+                        provider = ProviderHook.createProxy(true, info.authority, provider);
+                        ActivityThread.ProviderClientRecordJB.mProvider.set(clientRecord, provider);
+                        ContentProviderHolderOreo.provider.set(holder, provider);
+                    }
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
+                    IInterface provider = ActivityThread.ProviderClientRecordJB.mProvider.get(clientRecord);
+                    Object holder = ActivityThread.ProviderClientRecordJB.mHolder.get(clientRecord);
+                    if (holder == null) {
+                        continue;
+                    }
+                    ProviderInfo info = IActivityManager.ContentProviderHolder.info.get(holder);
+                    if (info == null || info.authority == null) {
+                        continue;
+                    }
+                    if (!info.authority.startsWith(VASettings.STUB_CP_AUTHORITY)) {
+                        provider = ProviderHook.createProxy(true, info.authority, provider);
+                        ActivityThread.ProviderClientRecordJB.mProvider.set(clientRecord, provider);
+                        IActivityManager.ContentProviderHolder.provider.set(holder, provider);
+                    }
+                } else {
+                    String authority = ActivityThread.ProviderClientRecord.mName.get(clientRecord);
+                    IInterface provider = ActivityThread.ProviderClientRecord.mProvider.get(clientRecord);
+                    if (provider != null && authority != null
+                            && !authority.startsWith(VASettings.STUB_CP_AUTHORITY)) {
+                        provider = ProviderHook.createProxy(true, authority, provider);
+                        ActivityThread.ProviderClientRecord.mProvider.set(clientRecord, provider);
+                    }
                 }
-                ProviderInfo info = ContentProviderHolderOreo.info.get(holder);
-                if (!info.authority.startsWith(VASettings.STUB_CP_AUTHORITY)) {
-                    provider = ProviderHook.createProxy(true, info.authority, provider);
-                    ActivityThread.ProviderClientRecordJB.mProvider.set(clientRecord, provider);
-                    ContentProviderHolderOreo.provider.set(holder, provider);
-                }
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN) {
-                IInterface provider = ActivityThread.ProviderClientRecordJB.mProvider.get(clientRecord);
-                Object holder = ActivityThread.ProviderClientRecordJB.mHolder.get(clientRecord);
-                if (holder == null) {
-                    continue;
-                }
-                ProviderInfo info = IActivityManager.ContentProviderHolder.info.get(holder);
-                if (!info.authority.startsWith(VASettings.STUB_CP_AUTHORITY)) {
-                    provider = ProviderHook.createProxy(true, info.authority, provider);
-                    ActivityThread.ProviderClientRecordJB.mProvider.set(clientRecord, provider);
-                    IActivityManager.ContentProviderHolder.provider.set(holder, provider);
-                }
-            } else {
-                String authority = ActivityThread.ProviderClientRecord.mName.get(clientRecord);
-                IInterface provider = ActivityThread.ProviderClientRecord.mProvider.get(clientRecord);
-                if (provider != null && !authority.startsWith(VASettings.STUB_CP_AUTHORITY)) {
-                    provider = ProviderHook.createProxy(true, authority, provider);
-                    ActivityThread.ProviderClientRecord.mProvider.set(clientRecord, provider);
-                }
+            } catch (Throwable e) {
+                VLog.w(TAG, "Failed to wrap installed provider record", e);
             }
         }
 
@@ -849,15 +1065,20 @@ public final class VClientImpl extends IVClient.Stub {
 
     private void clearSettingProvider() {
         Object cache;
-        cache = Settings.System.sNameValueCache.get();
-        if (cache != null) {
-            clearContentProvider(cache);
+        if (Settings.System.sNameValueCache != null) {
+            cache = Settings.System.sNameValueCache.get();
+            if (cache != null) {
+                clearContentProvider(cache);
+            }
         }
-        cache = Settings.Secure.sNameValueCache.get();
-        if (cache != null) {
-            clearContentProvider(cache);
+        if (Settings.Secure.sNameValueCache != null) {
+            cache = Settings.Secure.sNameValueCache.get();
+            if (cache != null) {
+                clearContentProvider(cache);
+            }
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && Settings.Global.TYPE != null) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1
+                && Settings.Global.TYPE != null && Settings.Global.sNameValueCache != null) {
             cache = Settings.Global.sNameValueCache.get();
             if (cache != null) {
                 clearContentProvider(cache);
@@ -901,29 +1122,88 @@ public final class VClientImpl extends IVClient.Stub {
     }
 
     private void handleReceiver(ReceiverData data) {
-        BroadcastReceiver.PendingResult result = data.resultData.build();
+        if (data == null || data.component == null) {
+            VLog.w(TAG, "Dropping broadcast receiver with missing component data");
+            return;
+        }
+        BroadcastReceiver.PendingResult result = data.resultData != null ? data.resultData.build() : null;
         try {
-            if (!isBound()) {
-                bindApplication(data.component.getPackageName(), data.processName);
+            if (data.intent == null) {
+                throw new IllegalArgumentException("Receiver intent is null");
             }
-            Context context = mInitialApplication.getBaseContext();
-            Context receiverContext = ContextImpl.getReceiverRestrictedContext.call(context);
+            if (!isBound()) {
+                String packageName = data.component.getPackageName();
+                String processName = data.processName != null ? data.processName : packageName;
+                bindApplication(packageName, processName);
+            }
+            Application application = mInitialApplication;
+            if (application == null) {
+                throw new IllegalStateException("Application was not created before receiver dispatch");
+            }
+            Context context = application.getBaseContext();
+            if (context == null) {
+                context = application;
+            }
+            Context receiverContext = context;
+            if (ContextImpl.getReceiverRestrictedContext != null) {
+                Context restricted = ContextImpl.getReceiverRestrictedContext.call(context);
+                if (restricted != null) {
+                    receiverContext = restricted;
+                }
+            }
+            ClassLoader classLoader = context.getClassLoader();
+            if (classLoader == null) {
+                throw new IllegalStateException("Class loader unavailable for receiver");
+            }
             String className = data.component.getClassName();
-            BroadcastReceiver receiver = (BroadcastReceiver) context.getClassLoader().loadClass(className).newInstance();
-            mirror.android.content.BroadcastReceiver.setPendingResult.call(receiver, result);
-            data.intent.setExtrasClassLoader(context.getClassLoader());
+            BroadcastReceiver receiver = (BroadcastReceiver) classLoader.loadClass(className).newInstance();
+            if (mirror.android.content.BroadcastReceiver.setPendingResult != null) {
+                mirror.android.content.BroadcastReceiver.setPendingResult.call(receiver, result);
+            }
+            data.intent.setExtrasClassLoader(classLoader);
             if (data.intent.getComponent() == null) {
                 data.intent.setComponent(data.component);
             }
             receiver.onReceive(receiverContext, data.intent);
-            if (mirror.android.content.BroadcastReceiver.getPendingResult.call(receiver) != null) {
+            if (mirror.android.content.BroadcastReceiver.getPendingResult != null
+                    && mirror.android.content.BroadcastReceiver.getPendingResult.call(receiver) != null
+                    && result != null) {
                 result.finish();
             }
         } catch (Exception e) {
             // must be this for misjudge of anti-virus!!
             throw new RuntimeException(String.format("Unable to start receiver: %s ", data.component), e);
         }
-        VActivityManager.get().broadcastFinish(data.resultData);
+        if (data.resultData != null) {
+            VActivityManager.get().broadcastFinish(data.resultData);
+        }
+    }
+
+    /**
+     * Resolves the host task id for an activity token without ever unboxing null from
+     * reflection. Returns -1 when the task is unknown, matching the framework's own fallback.
+     */
+    public static int resolveCurrentTaskId(IBinder token) {
+        if (token == null) {
+            return -1;
+        }
+        try {
+            Object activityManager = ActivityManagerNative.getDefault != null
+                    ? ActivityManagerNative.getDefault.call() : null;
+            if (activityManager == null || IActivityManager.getTaskForActivity == null) {
+                VLog.w(TAG, "ActivityManager.getTaskForActivity unavailable; using task id -1");
+                return -1;
+            }
+            Integer taskId = IActivityManager.getTaskForActivity.callWithException(
+                    activityManager, token, false);
+            if (taskId == null) {
+                VLog.w(TAG, "ActivityManager.getTaskForActivity returned null; using task id -1");
+            }
+            return LaunchDiagnostics.resolveTaskId(taskId);
+        } catch (Throwable e) {
+            VLog.w(TAG, "Could not resolve task id for token " + token + "; using -1", e);
+            return -1;
+        }
     }
 
     @Override

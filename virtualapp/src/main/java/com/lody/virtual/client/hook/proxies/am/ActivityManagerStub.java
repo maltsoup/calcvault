@@ -95,24 +95,29 @@ public class ActivityManagerStub extends MethodInvocationProxy<MethodInvocationS
                             ParceledListSliceCompat.isReturnParceledListSlice(method)
                                     ? (List<ActivityManager.RecentTaskInfo>) ParceledListSlice.getList.call(_infos)
                                     : (List) _infos;
-                    for (ActivityManager.RecentTaskInfo info : infos) {
-                        AppTaskInfo taskInfo = VActivityManager.get().getTaskInfo(info.id);
-                        if (taskInfo == null) {
-                            continue;
-                        }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    if (infos != null) {
+                        for (ActivityManager.RecentTaskInfo info : infos) {
+                            if (info == null) {
+                                continue;
+                            }
+                            AppTaskInfo taskInfo = VActivityManager.get().getTaskInfo(info.id);
+                            if (taskInfo == null) {
+                                continue;
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                try {
+                                    info.topActivity = taskInfo.topActivity;
+                                    info.baseActivity = taskInfo.baseActivity;
+                                } catch (Throwable e) {
+                                    // ignore
+                                }
+                            }
                             try {
-                                info.topActivity = taskInfo.topActivity;
-                                info.baseActivity = taskInfo.baseActivity;
+                                info.origActivity = taskInfo.baseActivity;
+                                info.baseIntent = taskInfo.baseIntent;
                             } catch (Throwable e) {
                                 // ignore
                             }
-                        }
-                        try {
-                            info.origActivity = taskInfo.baseActivity;
-                            info.baseIntent = taskInfo.baseIntent;
-                        } catch (Throwable e) {
-                            // ignore
                         }
                     }
                     return _infos;
@@ -127,14 +132,19 @@ public class ActivityManagerStub extends MethodInvocationProxy<MethodInvocationS
                             ParceledListSliceCompat.isReturnParceledListSlice(method)
                                     ? (List<ActivityManager.RunningTaskInfo>) ParceledListSlice.getList.call(_infos)
                                     : (List) _infos;
-                    for (ActivityManager.RunningTaskInfo info : infos) {
-                        AppTaskInfo taskInfo = VActivityManager.get().getTaskInfo(info.id);
-                        if (taskInfo == null) {
-                            continue;
+                    if (infos != null) {
+                        for (ActivityManager.RunningTaskInfo info : infos) {
+                            if (info == null) {
+                                continue;
+                            }
+                            AppTaskInfo taskInfo = VActivityManager.get().getTaskInfo(info.id);
+                            if (taskInfo == null) {
+                                continue;
+                            }
+                            info.description = "Virtual";
+                            info.topActivity = taskInfo.topActivity;
+                            info.baseActivity = taskInfo.baseActivity;
                         }
-                        info.description = "Virtual";
-                        info.topActivity = taskInfo.topActivity;
-                        info.baseActivity = taskInfo.baseActivity;
                     }
                     return _infos;
                 }

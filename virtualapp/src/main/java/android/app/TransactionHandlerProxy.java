@@ -23,15 +23,15 @@ import android.window.WindowContextInfo;
 import com.lody.virtual.client.VClientImpl;
 import com.lody.virtual.client.core.VirtualCore;
 import com.lody.virtual.client.ipc.VActivityManager;
+import com.lody.virtual.client.ipc.VPackageManager;
 import com.lody.virtual.helper.utils.ComponentUtils;
+import com.lody.virtual.helper.utils.LaunchDiagnostics;
 import com.lody.virtual.remote.InstalledAppInfo;
 import com.lody.virtual.remote.StubActivityRecord;
 
 import java.util.List;
 import java.util.Map;
 
-import mirror.android.app.ActivityManagerNative;
-import mirror.android.app.IActivityManager;
 import mirror.com.android.internal.content.ReferrerIntent;
 
 
@@ -423,15 +423,19 @@ public class TransactionHandlerProxy extends ClientTransactionHandler {
         try {
             failure = prepareLaunchActivity(r);
         } catch (Throwable t) {
-            Log.e(TAG, "Failed to prepare virtual activity launch", t);
-            VClientImpl.get().notifyLaunchFailed("The cloned app could not be prepared: "
-                    + t.getClass().getSimpleName());
-            rethrowUnchecked(t);
+            String step = t instanceof LaunchStepException
+                    ? ((LaunchStepException) t).step : "prepare launch";
+            Throwable cause = t instanceof LaunchStepException && t.getCause() != null
+                    ? t.getCause() : t;
+            Log.e(TAG, "Failed to prepare virtual activity launch at step '" + step
+                    + "' for " + describeRecord(r), cause);
+            notifyLaunchFailure(LaunchDiagnostics.formatPrepareFailure(step, cause));
+            rethrowUnchecked(cause);
             return null;
         }
         if (failure != null) {
             Log.e(TAG, "Aborting virtual activity launch: " + failure);
-            VClientImpl.get().notifyLaunchFailed(failure);
+            notifyLaunchFailure(failure);
             return null;
         }
 
@@ -441,17 +445,45 @@ public class TransactionHandlerProxy extends ClientTransactionHandler {
                     : originalHandler.handleLaunchActivity(r, pendingActions, customIntent);
             if (activity == null) {
                 Log.e(TAG, "Original handler returned null from handleLaunchActivity");
-                VClientImpl.get().notifyLaunchFailed("The cloned app did not create a window");
+                notifyLaunchFailure("The cloned app did not create a window");
             } else {
                 Log.i(TAG, "handleLaunchActivity created " + activity.getClass().getName());
             }
             return activity;
         } catch (Throwable t) {
             Log.e(TAG, "Original handleLaunchActivity threw for " + describeRecord(r), t);
-            VClientImpl.get().notifyLaunchFailed("The cloned app crashed while opening: "
-                    + t.getClass().getSimpleName());
+            notifyLaunchFailure(LaunchDiagnostics.formatOpenFailure(t));
             rethrowUnchecked(t);
             return null;
+        }
+    }
+
+    private static void notifyLaunchFailure(String reason) {
+        try {
+            VClientImpl.get().notifyLaunchFailed(reason);
+        } catch (Throwable e) {
+            Log.w(TAG, "Could not deliver launch failure: " + reason, e);
+        }
+    }
+
+    private static final class LaunchStepException extends RuntimeException {
+        final String step;
+
+        LaunchStepException(String step, Throwable cause) {
+            super(step, cause);
+            this.step = step;
+        }
+    }
+
+    private interface LaunchStep<T> {
+        T run() throws Throwable;
+    }
+
+    private static <T> T runStep(String step, LaunchStep<T> action) {
+        try {
+            return action.run();
+        } catch (Throwable t) {
+            throw new LaunchStepException(step, t);
         }
     }
 
@@ -462,65 +494,100 @@ public class TransactionHandlerProxy extends ClientTransactionHandler {
      * @return null when the record is ready to launch, otherwise a user-presentable reason.
      */
     private String prepareLaunchActivity(ActivityClientRecord r) {
-        Intent stubIntent = mirror.android.app.ActivityThread.ActivityClientRecord.intent.get(r);
+        if (r == null) {
+            Log.e(TAG, "Activity launch record is null");
+            return "The cloned app launch record was missing";
+        }
+        Intent stubIntent = runStep("read launch record", () ->
+                mirror.android.app.ActivityThread.ActivityClientRecord.intent.get(r));
         if (stubIntent == null) {
             Log.e(TAG, "Stub activity record has no stub intent; record=" + describeRecord(r));
             return "The cloned app launch data was missing";
         }
-        StubActivityRecord saveInstance = new StubActivityRecord(stubIntent);
+        StubActivityRecord saveInstance = runStep("parse launch intent",
+                () -> new StubActivityRecord(stubIntent));
         Intent intent = saveInstance.intent;
         ActivityInfo info = saveInstance.info;
-        // Keep the host callback current even when the guest process is already bound, and even
-        // if the stub record turns out to be incomplete.
-        VClientImpl.get().setUiCallbackFromIntent(intent);
-        if (intent == null || info == null) {
+        if (intent == null || info == null || info.packageName == null) {
             Log.e(TAG, "Stub activity record has no guest intent/info; record=" + describeRecord(r));
             return "The cloned app launch data was missing";
         }
+        if (info.applicationInfo == null) {
+            ApplicationInfo resolved = runStep("resolve activity application info", () ->
+                    VPackageManager.get().getApplicationInfo(
+                            info.packageName, 0, saveInstance.userId));
+            if (resolved == null) {
+                Log.e(TAG, "No ApplicationInfo for guest activity " + info.packageName);
+                return "The cloned app activity metadata was incomplete";
+            }
+            info.applicationInfo = resolved;
+            Log.i(TAG, "Resolved missing ActivityInfo.applicationInfo for " + info.packageName);
+        }
+        // Keep the host callback current even when the guest process is already bound, and even
+        // if the stub record turns out to be incomplete.
+        runStep("attach launch callback", () -> {
+            VClientImpl.get().setUiCallbackFromIntent(intent);
+            return null;
+        });
         ComponentName caller = saveInstance.caller;
-        IBinder token = mirror.android.app.ActivityThread.ActivityClientRecord.token.get(r);
-        Log.i(TAG, "prepareLaunchActivity pkg=" + info.packageName + " proc=" + info.processName
+        IBinder token = runStep("read launch record", () ->
+                mirror.android.app.ActivityThread.ActivityClientRecord.token.get(r));
+        String processName = info.processName != null ? info.processName : info.packageName;
+        int userId = saveInstance.userId;
+        Log.i(TAG, "prepareLaunchActivity pkg=" + info.packageName + " proc=" + processName
                 + " activity=" + info.name + " token=" + token + " sdk=" + Build.VERSION.SDK_INT);
 
         if (VClientImpl.get().getToken() == null) {
-            InstalledAppInfo installedAppInfo = VirtualCore.get().getInstalledAppInfo(info.packageName, 0);
+            InstalledAppInfo installedAppInfo = runStep("register process", () ->
+                    VirtualCore.get().getInstalledAppInfo(info.packageName, 0));
             if (installedAppInfo == null) {
                 Log.e(TAG, "Installed app info is null for " + info.packageName);
                 return "This cloned app is no longer installed";
             }
             Log.i(TAG, "Virtual process has no owner record yet; requesting processRestarted");
-            VActivityManager.get().processRestarted(info.packageName, info.processName,
-                    saveInstance.userId);
+            runStep("register process", () -> {
+                VActivityManager.get().processRestarted(info.packageName, processName, userId);
+                return null;
+            });
             if (VClientImpl.get().getToken() == null) {
                 return "The cloned app process could not be registered";
             }
         }
         if (!VClientImpl.get().isBound()) {
             Log.i(TAG, "Guest application not bound yet; binding " + info.packageName);
-            VClientImpl.get().bindApplicationForActivity(info.packageName, info.processName, intent);
+            runStep("bind guest application", () -> {
+                VClientImpl.get().bindApplicationForActivity(info.packageName, processName, intent);
+                return null;
+            });
             if (!VClientImpl.get().isBound()) {
                 return "The cloned app process did not start";
             }
         }
 
-        int taskId = IActivityManager.getTaskForActivity.call(
-                ActivityManagerNative.getDefault.call(),
-                token,
-                false
-        );
+        int taskId = runStep("resolve task id", () ->
+                VClientImpl.resolveCurrentTaskId(token));
 
         // Clear packageInfo to force the framework to re-resolve the LoadedApk from its cache.
         // The cached LoadedApk was created during bindApplicationNoCheck() with the guest APK
         // (including split APKs), so Resources/AssetManager resolve against the cloned app.
-        mirror.android.app.ActivityThread.ActivityClientRecord.packageInfo.set(r, null);
+        runStep("apply launch record", () -> {
+            mirror.android.app.ActivityThread.ActivityClientRecord.packageInfo.set(r, null);
+            return null;
+        });
 
-        VActivityManager.get().onActivityCreate(ComponentUtils.toComponentName(info), caller,
-                token, info, intent, ComponentUtils.getTaskAffinity(info), taskId,
-                info.launchMode, info.flags);
-        ClassLoader appClassLoader = VClientImpl.get().getClassLoader(info.applicationInfo);
-        intent.setExtrasClassLoader(appClassLoader);
-        mirror.android.app.ActivityThread.ActivityClientRecord.intent.set(r, intent);
-        mirror.android.app.ActivityThread.ActivityClientRecord.activityInfo.set(r, info);
+        runStep("register activity", () -> {
+            VActivityManager.get().onActivityCreate(ComponentUtils.toComponentName(info), caller,
+                    token, info, intent, ComponentUtils.getTaskAffinity(info), taskId,
+                    info.launchMode, info.flags);
+            return null;
+        });
+        runStep("apply launch record", () -> {
+            ClassLoader appClassLoader = VClientImpl.get().getClassLoader(info.applicationInfo);
+            intent.setExtrasClassLoader(appClassLoader);
+            mirror.android.app.ActivityThread.ActivityClientRecord.intent.set(r, intent);
+            mirror.android.app.ActivityThread.ActivityClientRecord.activityInfo.set(r, info);
+            return null;
+        });
         return null;
     }
 
