@@ -105,7 +105,7 @@ enum class VaultTab(val label: String, val icon: ImageVector) {
     PHOTOS("Images", Icons.Rounded.PhotoLibrary),
     VIDEOS("Videos", Icons.Rounded.VideoLibrary),
     FILES("Files", Icons.Rounded.Folder),
-    APPS("Cloned Apps", Icons.Rounded.Apps),
+    APPS("Manage Apps", Icons.Rounded.Apps),
     SETTINGS("Settings", Icons.Rounded.Settings),
 }
 

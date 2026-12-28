@@ -36,13 +36,13 @@ class LauncherModelTest {
 
     @Test
     fun firstPageCapacityAndOverflowPagesPreserveOrder() {
-        val eleven = apps(11)
-        val single = buildLauncherPages(eleven)
+        val fifteen = apps(15)
+        val single = buildLauncherPages(fifteen)
         assertEquals(1, single.size)
         assertEquals(LAUNCHER_FIRST_PAGE_CAPACITY, single[0].size)
-        assertEquals(LauncherEntry.ClonedAppEntry(eleven.last()), single[0].last())
+        assertEquals(LauncherEntry.ClonedAppEntry(fifteen.last()), single[0].last())
 
-        val cloned = apps(12)
+        val cloned = apps(16)
         val overflow = buildLauncherPages(cloned)
         assertEquals(2, overflow.size)
         assertEquals(LAUNCHER_FIRST_PAGE_CAPACITY, overflow[0].size)
@@ -55,7 +55,7 @@ class LauncherModelTest {
         )
 
         val many = buildLauncherPages(apps(40))
-        assertEquals(listOf(12, 16, 13), many.map { it.size })
+        assertEquals(listOf(16, 16, 9), many.map { it.size })
         val flattened = many.flatten()
         assertEquals(41, flattened.size)
         assertEquals(41, flattened.map { it.key }.toSet().size)
@@ -127,15 +127,89 @@ class LauncherModelTest {
     }
 
     @Test
-    fun dockContainsFourVaultAppsIncludingSettings() {
+    fun dockMatchesReferenceFiveSlotLayoutWithCenterGap() {
         assertEquals(
             listOf(
                 VaultLauncherApp.IMAGES,
+                VaultLauncherApp.SETTINGS,
+                null,
                 VaultLauncherApp.VIDEOS,
                 VaultLauncherApp.FILES,
-                VaultLauncherApp.SETTINGS,
             ),
-            LAUNCHER_DOCK_APPS,
+            LAUNCHER_DOCK_SLOTS,
+        )
+        assertEquals(LAUNCHER_DOCK_SLOTS.filterNotNull(), LAUNCHER_DOCK_APPS)
+        assertTrue(VaultLauncherApp.CLONED_APPS !in LAUNCHER_DOCK_APPS)
+    }
+
+    @Test
+    fun firstPageIsFullFourByFourGrid() {
+        assertEquals(16, LAUNCHER_COLUMNS * 4)
+        assertEquals(LAUNCHER_COLUMNS * 4, LAUNCHER_FIRST_PAGE_CAPACITY)
+        assertEquals(LAUNCHER_FIRST_PAGE_CAPACITY, LAUNCHER_PAGE_CAPACITY)
+    }
+
+    @Test
+    fun addNewToHomeSettingOnlyAffectsNewInstalls() {
+        assertEquals(
+            emptySet<String>(),
+            hiddenPackagesAfterInstall(
+                hidden = emptySet(),
+                packageName = "com.example.a",
+                addToHome = true,
+                isNewInstall = true,
+            ),
+        )
+        assertEquals(
+            emptySet<String>(),
+            hiddenPackagesAfterInstall(
+                hidden = setOf("com.example.a"),
+                packageName = "com.example.a",
+                addToHome = true,
+                isNewInstall = true,
+            ),
+        )
+        assertEquals(
+            setOf("com.example.b", "com.example.a"),
+            hiddenPackagesAfterInstall(
+                hidden = setOf("com.example.b"),
+                packageName = "com.example.a",
+                addToHome = false,
+                isNewInstall = true,
+            ),
+        )
+        // Updates never change whether an existing app is on Home.
+        assertEquals(
+            setOf("com.example.b"),
+            hiddenPackagesAfterInstall(
+                hidden = setOf("com.example.b"),
+                packageName = "com.example.a",
+                addToHome = false,
+                isNewInstall = false,
+            ),
+        )
+        assertEquals(
+            setOf("com.example.a"),
+            hiddenPackagesAfterInstall(
+                hidden = setOf("com.example.a"),
+                packageName = "com.example.a",
+                addToHome = true,
+                isNewInstall = false,
+            ),
+        )
+    }
+
+    @Test
+    fun wallpaperKeysRoundTripWithSafeFallback() {
+        LauncherWallpaper.entries.forEach { wallpaper ->
+            assertEquals(wallpaper, LauncherWallpaper.fromKey(wallpaper.id))
+        }
+        assertEquals(LauncherWallpaper.MATERIAL_YOU, LauncherWallpaper.fromKey(null))
+        assertEquals(LauncherWallpaper.MATERIAL_YOU, LauncherWallpaper.fromKey(""))
+        assertEquals(LauncherWallpaper.MATERIAL_YOU, LauncherWallpaper.fromKey("unknown"))
+        assertEquals(
+            LauncherWallpaper.entries.size,
+            LauncherWallpaper.entries.map { it.id }.toSet().size,
         )
     }
 

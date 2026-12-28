@@ -138,7 +138,7 @@ fun SettingsTab(repo: VaultRepository, onNotify: (String) -> Unit = {}) {
             )
             NoteText(
                 "These counts cover encrypted vault items only. Apps cloned into the virtual " +
-                    "space (Cloned Apps on the home screen) are stored separately in this app's " +
+                    "space (Manage Apps on the home screen) are stored separately in this app's " +
                     "private storage and are not encrypted by the vault PIN.",
             )
         }

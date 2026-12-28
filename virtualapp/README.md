@@ -201,6 +201,26 @@ not included. Changes made for CalcVault:
       new `LauncherModelTest` (8 JVM tests) for launcher pages/rows/filter/prefs. Full app suite:
       75 JVM tests.
 
+12. **Connectivity UID rewrite for Android 16 (v1.1.6)** —
+    - `client/hook/proxies/connectivity/ConnectivityStub.java` now registers
+      `ReplaceUidMethodProxy` for `getNetworkInfoForUid` (UID argument index 1),
+      `getActiveNetworkForUid` (index 0) and `getActiveNetworkInfoForUid` (index 0). The guest
+      app process sees its virtual UID from hooked `Process.myUid()` (libcore `Os` hooks), but
+      binder calls reach `system_server` under the real host UID; Android 16's
+      `ConnectivityService` rejects a mismatched UID with
+      `SecurityException: Requires one of the following permissions: ACCESS_DOWNLOAD_MANAGER,
+      NETWORK_STACK, MAINLINE_NETWORK_STACK` (reported from Discord/Cronet's
+      `getNetworkInfoForUid`). The hook replaces `getVUid()`/`getBaseVUid()` with
+      `getRealUid()` (real host UID) and leaves all other arguments/UIDs untouched.
+    - `client/hook/base/ReplaceUidMethodProxy.java` now guards `args == null`, out-of-range index
+      and non-`Integer` arguments before reading/assigning the argument, because method proxies
+      are keyed by method name and can match overloads with different signatures (also protects
+      the existing libcore/network-management usages).
+    - No new permission, AIDL, API-level fork, JNI/native change or app-side change beyond the
+      launcher alignment and version bump. App tests for v1.1.6: 78 JVM tests across 10 classes
+      (11 `LauncherModelTest` tests, +3 launcher cases). The connectivity fix has not yet been
+      verified on a device by the maintainer.
+
 ## Thread-safety / behaviour notes
 
 - The app calls `VirtualCore.get().startup()` in `attachBaseContext` before any activity or service

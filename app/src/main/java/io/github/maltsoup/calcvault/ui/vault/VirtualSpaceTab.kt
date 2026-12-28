@@ -163,7 +163,14 @@ class VirtualSpaceController(
         when (result) {
             is VirtualInstallResult.Success -> {
                 withContext(Dispatchers.IO) {
-                    LauncherPrefs.resetHiddenPackage(context, result.packageName)
+                    val hidden = LauncherPrefs.hiddenPackages(context)
+                    val updated = hiddenPackagesAfterInstall(
+                        hidden = hidden,
+                        packageName = result.packageName,
+                        addToHome = LauncherPrefs.addNewToHome(context),
+                        isNewInstall = !result.updated,
+                    )
+                    if (updated != hidden) LauncherPrefs.saveHiddenPackages(context, updated)
                 }
                 try {
                     reload()

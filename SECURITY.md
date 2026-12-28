@@ -40,8 +40,9 @@ Out of scope / known limitations (documented in the README):
 - Flash storage does not guarantee physical erasure of deleted ciphertext.
 - The JVM does not provide formal memory-erasure guarantees; zeroization is best-effort.
 - Physical coercion or PIN reuse across services.
-- **Virtual space (experimental):** cloned-app data and local cloned-app diagnostics (crash/exit
-  reports, last-launch record, dismissed marker) are *not* encrypted by the vault PIN, and the
+- **Virtual space (experimental):** cloned-app data, launcher Home preferences and local
+  cloned-app diagnostics (crash/exit reports, last-launch record, dismissed marker) are *not*
+  encrypted by the vault PIN, and the
   VirtualApp engine is not a hardened security boundary against malicious apps. Bugs in the
   third-party engine (hidden-API bypass, component/file-path remapping, foreground service, etc.)
   should be reported upstream and are accepted here on a best-effort basis. Reports about cloned
@@ -60,6 +61,12 @@ Out of scope / known limitations (documented in the README):
   behaviour. `REORDER_TASKS` only allows task reordering (bringing an existing cloned-app task to
   the front); the engine also skips or safely catches reorder failures. `usesCleartextTraffic="true"`
   and `largeHeap="true"` are manifest flags, not permissions.
+- **Connectivity UID rewrite (since v1.1.6):** for `getNetworkInfoForUid`,
+  `getActiveNetworkForUid` and `getActiveNetworkInfoForUid`, the engine replaces a guest app's
+  virtual UID argument with CalcVault's real host UID so Android 16's ConnectivityService accepts
+  the call (fixing a Discord/Cronet crash). Cloned apps already run under CalcVault's UID and
+  network permissions, so this does not grant additional access; it only makes the UID argument
+  match the actual binder caller.
 
 ## Release verification
 

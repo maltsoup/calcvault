@@ -22,15 +22,18 @@ and the **experimental virtual space** for cloned apps.
 
 ## Launcher-style Home and external launcher picker
 
-- **No network access of its own.** The launcher-style Home screen (rebuilt in v1.1.5 with
-  Material-color wallpaper, clock/date widget, swipeable workspace pages, dock for
-  Images/Videos/Files/Settings, and an All Apps drawer with search) reads local state only. The
-  clock is computed from the device time and never leaves the app.
+- **No network access of its own.** The launcher-style Home screen (rebuilt in v1.1.5 and aligned
+  with the reference launcher in v1.1.6 with original Material-color gradient wallpapers,
+  swipeable 4×4 workspace pages, a five-slot hotseat with a center gap for
+  Images/Settings/Videos/Files, All Apps with search, and long-press Home options) reads local
+  state only. It shows no clock widget, weather or other online content.
 - **Local Home state stays on device.** The preferred external launcher package name, theme choice,
   cloned-app last-launch record (`filesDir/cloned-app-last-launch.txt`), the diagnostics dismissed
-  marker (`cloned_app_diagnostics` preferences) and the vault launcher's hidden-from-Home cloned
-  package names (`vault_launcher` preferences, key `hidden_home_packages`) are kept in app-private
-  storage, outside the encrypted vault and not encrypted by the PIN.
+  marker (`cloned_app_diagnostics` preferences) and the vault launcher's local Home state
+  (`vault_launcher` preferences: `hidden_home_packages` for icons removed from Home,
+  `wallpaper_id` for the chosen gradient wallpaper, and `add_new_to_home` for whether newly cloned
+  apps are added to Home) are kept in app-private storage, outside the encrypted vault and not
+  encrypted by the PIN.
 - **Installed launchers stay on device.** To populate the Launcher card in **Settings**, CalcVault
   asks Android for apps that declare a `HOME` activity (a `<queries>` entry for `MAIN`/`HOME`).
   Launcher labels and icons come from the phone's PackageManager; nothing is uploaded.
@@ -82,7 +85,7 @@ and the **experimental virtual space** for cloned apps.
   `seen_until_ms` in app-private SharedPreferences so the same failure dialog is not shown
   repeatedly.
 
-## Virtual space (optional, Cloned Apps manager)
+## Virtual space (optional, Manage Apps)
 
 - **Cloned apps are not encrypted by the vault PIN.** Their APKs and app data (databases, caches,
   downloaded files, login state) are kept in CalcVault's private app storage so other apps cannot
@@ -101,7 +104,7 @@ and the **experimental virtual space** for cloned apps.
 - **No dangerous runtime permissions are requested** (camera, microphone, location, contacts,
   storage, SMS, call log, etc.). Cloned apps asking for them are denied and may not work fully.
 - **Package visibility:** `<queries>` entries for `MAIN`/`LAUNCHER` and `MAIN`/`HOME` intents let
-  the Cloned Apps manager list launchable apps you may want to clone and let the Settings launcher
+  the Manage Apps manager list launchable apps you may want to clone and let the Settings launcher
   card list installed home launchers. Installed-app discovery is not uploaded anywhere; the list
   stays on the device.
 - **Choosing an APK file:** the system file picker is used to pick an APK; the chosen file is

@@ -7,7 +7,7 @@ enum class VaultLauncherApp(val id: String, val label: String) {
     IMAGES("images", "Images"),
     VIDEOS("videos", "Videos"),
     FILES("files", "Files"),
-    CLONED_APPS("cloned_apps", "Cloned Apps"),
+    CLONED_APPS("cloned_apps", "Manage Apps"),
     SETTINGS("settings", "Settings"),
 }
 
@@ -25,25 +25,60 @@ sealed interface LauncherEntry {
 }
 
 const val LAUNCHER_COLUMNS = 4
-const val LAUNCHER_FIRST_PAGE_CAPACITY = 12
+const val LAUNCHER_FIRST_PAGE_CAPACITY = 16
 const val LAUNCHER_PAGE_CAPACITY = 16
 
-/** Apps kept in the fixed bottom dock, available on every workspace page. */
-val LAUNCHER_DOCK_APPS: List<VaultLauncherApp> = listOf(
+/**
+ * Five-slot bottom dock laid out like the reference launcher's hotseat: Gallery and Settings
+ * on the left, a gap in the middle slot, then Record (Videos) and one more app on the right.
+ * `null` marks the empty slot so the remaining icons keep their positions.
+ */
+val LAUNCHER_DOCK_SLOTS: List<VaultLauncherApp?> = listOf(
     VaultLauncherApp.IMAGES,
+    VaultLauncherApp.SETTINGS,
+    null,
     VaultLauncherApp.VIDEOS,
     VaultLauncherApp.FILES,
-    VaultLauncherApp.SETTINGS,
 )
+
+/** Apps kept in the fixed bottom dock, available on every workspace page. */
+val LAUNCHER_DOCK_APPS: List<VaultLauncherApp> = LAUNCHER_DOCK_SLOTS.filterNotNull()
+
+/** Wallpapers offered by the launcher's long-press "Wallpapers" option. */
+enum class LauncherWallpaper(val id: String, val label: String) {
+    MATERIAL_YOU("material_you", "Material You"),
+    DAWN("dawn", "Dawn"),
+    MIST("mist", "Mist"),
+    TERRA("terra", "Terra");
+
+    companion object {
+        fun fromKey(key: String?): LauncherWallpaper =
+            entries.firstOrNull { it.id == key } ?: MATERIAL_YOU
+    }
+}
 
 /** Cloned apps that should appear on the workspace (everything not hidden from Home). */
 fun visibleHomeClonedApps(all: List<VaultApp>, hiddenPackages: Set<String>): List<VaultApp> =
     all.filter { it.packageName !in hiddenPackages }
 
 /**
- * Splits the workspace icons across pages. The first page reserves space for the clock and
- * search widget, so it holds fewer icons than later pages. The Cloned Apps manager is always the
- * first workspace icon, followed by cloned apps that are not hidden from Home.
+ * Applies the "Add new cloned apps to Home" home setting after an install. Updates never move
+ * an existing icon, and turning the setting off only affects apps installed from then on.
+ */
+fun hiddenPackagesAfterInstall(
+    hidden: Set<String>,
+    packageName: String,
+    addToHome: Boolean,
+    isNewInstall: Boolean,
+): Set<String> = when {
+    !isNewInstall -> hidden
+    addToHome -> hidden - packageName
+    else -> hidden + packageName
+}
+
+/**
+ * Splits the workspace icons across pages in a 4-column, 4-row grid. The Cloned Apps manager is
+ * always the first workspace icon, followed by cloned apps that are not hidden from Home.
  */
 fun buildLauncherPages(
     clonedOnHome: List<VaultApp>,

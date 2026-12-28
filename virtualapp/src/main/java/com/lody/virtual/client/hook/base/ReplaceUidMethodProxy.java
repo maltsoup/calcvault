@@ -12,7 +12,12 @@ public class ReplaceUidMethodProxy extends StaticMethodProxy {
 
     @Override
     public boolean beforeCall(Object who, Method method, Object... args) {
-        int uid = (int) args[index];
+        // Method proxies are matched by name, so guard against overloads where the target
+        // argument is missing or has a different type (e.g. a long PID/UID parameter).
+        if (args == null || index < 0 || index >= args.length || !(args[index] instanceof Integer)) {
+            return super.beforeCall(who, method, args);
+        }
+        int uid = (Integer) args[index];
         if (uid == getVUid() || uid == getBaseVUid()) {
             args[index] = getRealUid();
         }

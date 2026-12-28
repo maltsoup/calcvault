@@ -10,6 +10,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,21 +33,19 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
@@ -55,6 +55,7 @@ import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -62,13 +63,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -82,35 +83,37 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import io.github.maltsoup.calcvault.vault.VaultItemType
 import io.github.maltsoup.calcvault.vault.VaultRepository
 import io.github.maltsoup.calcvault.virtual.VaultApp
 import io.github.maltsoup.calcvault.virtual.VirtualSpace
 import kotlinx.coroutines.delay
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 /**
  * Launcher-style vault home shown right after unlocking.
  *
- * Original Material You implementation: a dynamic wallpaper, a swipeable workspace with
- * page indicator, a clock/search widget, a fixed dock of vault apps, and a full All Apps
- * drawer with search. Built-in vault options (Images, Videos, Files, Cloned Apps, Settings)
- * and cloned guest apps are ordinary launcher icons: tap to open, long-press for app options
- * (open, add/remove cloned apps from Home, app info). The vault's own apps and cloned apps
- * never leave Calculator; opening another launcher is handled separately in Settings.
+ * Original Material You implementation modeled on the reference vault launcher's behavior:
+ * a wallpaper behind a swipeable 4x4 workspace with a page indicator, a 5-slot hotseat with a
+ * center gap, an All Apps drawer opened by swiping up or tapping the handle, and long-press
+ * Home options (Wallpapers, Home settings, Lock vault). Built-in vault options (Images, Videos,
+ * Files, Manage Apps, Settings) and cloned guest apps are ordinary launcher icons: tap to open,
+ * long-press for app options (open, add/remove cloned apps from Home, app info). The vault's own
+ * apps and cloned apps never leave Calculator; opening another launcher is handled separately
+ * in Settings.
  */
 @Composable
 fun HomeTab(
@@ -120,16 +123,6 @@ fun HomeTab(
 ) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
-
-    val now by produceState(initialValue = LocalDateTime.now()) {
-        while (true) {
-            value = LocalDateTime.now()
-            delay(15_000L)
-        }
-    }
-    val locale = Locale.getDefault()
-    val timeText = now.format(DateTimeFormatter.ofPattern("HH:mm", locale))
-    val dateText = now.format(DateTimeFormatter.ofPattern("EEEE, MMMM d", locale))
 
     val imageCount = repository.items.count { it.type == VaultItemType.IMAGE }
     val videoCount = repository.items.count { it.type == VaultItemType.VIDEO }
@@ -142,6 +135,11 @@ fun HomeTab(
     var query by rememberSaveable { mutableStateOf("") }
     var actionMenuFor by remember { mutableStateOf<LauncherEntry?>(null) }
     var infoFor by remember { mutableStateOf<LauncherEntry?>(null) }
+    var wallpaper by remember { mutableStateOf(LauncherPrefs.wallpaper(context)) }
+    var addNewToHome by remember { mutableStateOf(LauncherPrefs.addNewToHome(context)) }
+    var homeOptionsOpen by remember { mutableStateOf(false) }
+    var wallpaperPickerOpen by remember { mutableStateOf(false) }
+    var homeSettingsOpen by remember { mutableStateOf(false) }
 
     val clonedOnHome = remember(controller.virtualApps, hiddenPackages) {
         visibleHomeClonedApps(controller.virtualApps, hiddenPackages)
@@ -207,57 +205,32 @@ fun HomeTab(
         actions = actions,
     )
 
-    val wallpaper = remember(scheme.primaryContainer, scheme.surface, scheme.tertiaryContainer) {
-        Brush.verticalGradient(
-            0.0f to scheme.primaryContainer,
-            0.44f to scheme.surface,
-            1.0f to scheme.tertiaryContainer.copy(alpha = 0.82f),
-        )
-    }
-    val glow = remember(scheme.primary, scheme.tertiary) {
-        Brush.linearGradient(
-            0.0f to scheme.primary.copy(alpha = 0.16f),
-            0.5f to Color.Transparent,
-            1.0f to scheme.tertiary.copy(alpha = 0.18f),
-        )
-    }
-    val glowA = remember(scheme.secondary, scheme.primary) {
-        Brush.radialGradient(
-            0.0f to scheme.secondary.copy(alpha = 0.26f),
-            1.0f to Color.Transparent,
-        )
-    }
-    val glowB = remember(scheme.tertiary, scheme.secondary) {
-        Brush.radialGradient(
-            0.0f to scheme.tertiary.copy(alpha = 0.24f),
-            1.0f to Color.Transparent,
-        )
-    }
+    val wallpaperBrushes = remember(wallpaper, scheme) { buildWallpaperBrushes(wallpaper, scheme) }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Original wallpaper: dynamic-color gradient with soft diagonal and radial glows.
+        // Material You wallpapers: dynamic-color gradient with soft diagonal and radial glows.
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(wallpaper),
+                .background(wallpaperBrushes.background),
         )
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(glow),
+                .background(wallpaperBrushes.sheen),
         )
         Box(
             modifier = Modifier
                 .size(320.dp)
                 .offset(x = (-96).dp, y = 72.dp)
-                .background(glowA, CircleShape),
+                .background(wallpaperBrushes.radialA, CircleShape),
         )
         Box(
             modifier = Modifier
                 .size(360.dp)
                 .align(Alignment.BottomEnd)
                 .offset(x = 120.dp, y = 40.dp)
-                .background(glowB, CircleShape),
+                .background(wallpaperBrushes.radialB, CircleShape),
         )
 
         Column(modifier = Modifier.fillMaxSize()) {
@@ -269,20 +242,19 @@ fun HomeTab(
                     .fillMaxWidth(),
             ) { pageIndex ->
                 WorkspacePage(
-                    pageIndex = pageIndex,
                     entries = pages.getOrNull(pageIndex) ?: pages.last(),
                     isFirstPage = pageIndex == 0,
-                    timeText = timeText,
-                    dateText = dateText,
                     ui = ui,
                     loading = controller.loading,
                     engineAvailable = VirtualSpace.engineStarted,
-                    onLock = { repository.lock() },
+                    // Opening All Apps by swipe/handle does not pop the keyboard; tap the search
+                    // field to type (like the reference launcher).
                     onOpenAllApps = {
                         query = ""
-                        focusSearchOnOpen = true
+                        focusSearchOnOpen = false
                         allAppsOpen = true
                     },
+                    onWorkspaceLongPress = { homeOptionsOpen = true },
                 )
             }
 
@@ -331,6 +303,270 @@ fun HomeTab(
             },
         )
     }
+
+    if (homeOptionsOpen) {
+        HomeOptionsDialog(
+            onDismiss = { homeOptionsOpen = false },
+            onWallpapers = {
+                homeOptionsOpen = false
+                wallpaperPickerOpen = true
+            },
+            onHomeSettings = {
+                homeOptionsOpen = false
+                homeSettingsOpen = true
+            },
+            onLock = {
+                homeOptionsOpen = false
+                repository.lock()
+            },
+        )
+    }
+
+    if (wallpaperPickerOpen) {
+        WallpaperPickerDialog(
+            selected = wallpaper,
+            onSelect = { chosen ->
+                wallpaper = chosen
+                LauncherPrefs.saveWallpaper(context, chosen)
+            },
+            onDismiss = { wallpaperPickerOpen = false },
+        )
+    }
+
+    if (homeSettingsOpen) {
+        HomeSettingsDialog(
+            addNewToHome = addNewToHome,
+            onAddNewToHomeChange = { enabled ->
+                addNewToHome = enabled
+                LauncherPrefs.saveAddNewToHome(context, enabled)
+            },
+            hiddenCount = hiddenPackages.size,
+            onRestoreHidden = {
+                hiddenPackages = emptySet()
+                actionMenuFor = null
+                LauncherPrefs.saveHiddenPackages(context, emptySet())
+            },
+            onOpenLauncherSettings = {
+                homeSettingsOpen = false
+                allAppsOpen = false
+                onOpenTab(VaultTab.SETTINGS)
+            },
+            onDismiss = { homeSettingsOpen = false },
+        )
+    }
+}
+
+private data class WallpaperBrushes(
+    val background: Brush,
+    val sheen: Brush,
+    val radialA: Brush,
+    val radialB: Brush,
+)
+
+/** Builds original Material You wallpaper gradients from the active color scheme. */
+private fun buildWallpaperBrushes(
+    wallpaper: LauncherWallpaper,
+    scheme: ColorScheme,
+): WallpaperBrushes {
+    val top: Color
+    val middle = scheme.surface
+    val bottom: Color
+    val accentA: Color
+    val accentB: Color
+    when (wallpaper) {
+        LauncherWallpaper.MATERIAL_YOU -> {
+            top = scheme.primaryContainer
+            bottom = scheme.tertiaryContainer.copy(alpha = 0.82f)
+            accentA = scheme.secondary
+            accentB = scheme.tertiary
+        }
+        LauncherWallpaper.DAWN -> {
+            top = scheme.tertiaryContainer
+            bottom = scheme.primaryContainer.copy(alpha = 0.76f)
+            accentA = scheme.primary
+            accentB = scheme.secondary
+        }
+        LauncherWallpaper.MIST -> {
+            top = scheme.secondaryContainer
+            bottom = scheme.primaryContainer.copy(alpha = 0.68f)
+            accentA = scheme.tertiary
+            accentB = scheme.primary
+        }
+        LauncherWallpaper.TERRA -> {
+            top = scheme.primaryContainer.copy(alpha = 0.88f)
+            bottom = scheme.secondaryContainer.copy(alpha = 0.9f)
+            accentA = scheme.secondary
+            accentB = scheme.tertiary
+        }
+    }
+    return WallpaperBrushes(
+        background = Brush.verticalGradient(0.0f to top, 0.44f to middle, 1.0f to bottom),
+        sheen = Brush.linearGradient(
+            0.0f to accentA.copy(alpha = 0.16f),
+            0.5f to Color.Transparent,
+            1.0f to accentB.copy(alpha = 0.18f),
+        ),
+        radialA = Brush.radialGradient(0.0f to accentA.copy(alpha = 0.26f), 1.0f to Color.Transparent),
+        radialB = Brush.radialGradient(0.0f to accentB.copy(alpha = 0.24f), 1.0f to Color.Transparent),
+    )
+}
+
+@Composable
+private fun HomeOptionRow(label: String, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+        )
+    }
+}
+
+@Composable
+private fun HomeOptionsDialog(
+    onDismiss: () -> Unit,
+    onWallpapers: () -> Unit,
+    onHomeSettings: () -> Unit,
+    onLock: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Home") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                HomeOptionRow(label = "Wallpapers", onClick = onWallpapers)
+                HomeOptionRow(label = "Home settings", onClick = onHomeSettings)
+                HomeOptionRow(label = "Lock vault", onClick = onLock)
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+        },
+    )
+}
+
+@Composable
+private fun WallpaperPickerDialog(
+    selected: LauncherWallpaper,
+    onSelect: (LauncherWallpaper) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Wallpapers") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LauncherWallpaper.entries.forEach { option ->
+                    val active = option == selected
+                    Surface(
+                        onClick = { onSelect(option) },
+                        shape = RoundedCornerShape(18.dp),
+                        color = if (active) scheme.secondaryContainer else scheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 68.dp, height = 44.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(buildWallpaperBrushes(option, scheme).background),
+                            )
+                            Text(
+                                text = option.label,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (active) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = "Selected",
+                                    tint = scheme.primary,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Done") }
+        },
+    )
+}
+
+@Composable
+private fun HomeSettingsDialog(
+    addNewToHome: Boolean,
+    onAddNewToHomeChange: (Boolean) -> Unit,
+    hiddenCount: Int,
+    onRestoreHidden: () -> Unit,
+    onOpenLauncherSettings: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Home settings") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = "Add new cloned apps to Home",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            text = "Newly cloned apps appear on the Home workspace. Turn off to " +
+                                "keep them in All Apps only.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = addNewToHome,
+                        onCheckedChange = onAddNewToHomeChange,
+                    )
+                }
+                TextButton(
+                    onClick = onRestoreHidden,
+                    enabled = hiddenCount > 0,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        if (hiddenCount > 0) {
+                            "Restore $hiddenCount hidden icon${if (hiddenCount == 1) "" else "s"} to Home"
+                        } else {
+                            "No hidden icons to restore"
+                        }
+                    )
+                }
+                TextButton(
+                    onClick = onOpenLauncherSettings,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Open launcher settings")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Done") }
+        },
+    )
 }
 
 private data class VaultCounts(
@@ -397,35 +633,37 @@ private fun VaultLauncherApp.description(): String = when (this) {
 
 @Composable
 private fun WorkspacePage(
-    pageIndex: Int,
     entries: List<LauncherEntry>,
     isFirstPage: Boolean,
-    timeText: String,
-    dateText: String,
     ui: LauncherUiContext,
     loading: Boolean,
     engineAvailable: Boolean,
-    onLock: () -> Unit,
     onOpenAllApps: () -> Unit,
+    onWorkspaceLongPress: () -> Unit,
 ) {
+    val swipeUpThreshold = with(LocalDensity.current) { 72.dp.toPx() }
     Column(
         modifier = Modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 10.dp),
+            .pointerInput(swipeUpThreshold, onOpenAllApps) {
+                var totalY = 0f
+                detectVerticalDragGestures(
+                    onDragStart = { totalY = 0f },
+                    onVerticalDrag = { _, dragAmount -> totalY += dragAmount },
+                    onDragEnd = {
+                        if (totalY < -swipeUpThreshold) onOpenAllApps()
+                        totalY = 0f
+                    },
+                    onDragCancel = { totalY = 0f },
+                )
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(onLongPress = { onWorkspaceLongPress() })
+            }
+            .padding(horizontal = 10.dp)
+            .padding(top = 18.dp),
     ) {
-        if (isFirstPage) {
-            ClockWidget(
-                timeText = timeText,
-                dateText = dateText,
-                onLock = onLock,
-                onSearch = onOpenAllApps,
-            )
-        } else {
-            Spacer(Modifier.height(20.dp))
-        }
-
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             splitLauncherRows(entries).forEach { row ->
                 Row(modifier = Modifier.fillMaxWidth()) {
@@ -457,109 +695,6 @@ private fun WorkspacePage(
         }
 
         Spacer(Modifier.height(20.dp))
-    }
-}
-
-@Composable
-private fun ClockWidget(
-    timeText: String,
-    dateText: String,
-    onLock: () -> Unit,
-    onSearch: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 6.dp)
-            .padding(top = 10.dp, bottom = 10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.Top) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = timeText,
-                    style = TextStyle(
-                        fontSize = 64.sp,
-                        lineHeight = 66.sp,
-                        fontWeight = FontWeight.Light,
-                        letterSpacing = (-1).sp,
-                        shadow = Shadow(
-                            color = Color.Black.copy(alpha = 0.16f),
-                            offset = Offset(0f, 2f),
-                            blurRadius = 8f,
-                        ),
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = dateText,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.84f),
-                )
-            }
-            Surface(
-                onClick = onLock,
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier
-                    .padding(top = 8.dp)
-                    .size(44.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = "Lock vault",
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        // Launcher-style search pill: opens All Apps with the search field focused.
-        Surface(
-            onClick = onSearch,
-            shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.64f),
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            tonalElevation = 1.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 2.dp),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = "Search apps",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                    contentColor = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Apps,
-                            contentDescription = "Open all apps",
-                            modifier = Modifier.size(16.dp),
-                        )
-                    }
-                }
-            }
-        }
     }
 }
 
@@ -602,27 +737,22 @@ private fun LauncherBottomBar(
             }
         }
 
+        // Subtle swipe-up handle above the hotseat, like the reference launcher. Tapping it
+        // also opens All Apps; swiping up anywhere on the workspace does the same.
         Surface(
             onClick = onOpenAllApps,
-            shape = RoundedCornerShape(50),
-            color = scheme.surface.copy(alpha = 0.62f),
+            shape = CircleShape,
+            color = scheme.surface.copy(alpha = 0.56f),
             contentColor = scheme.onSurface,
-            modifier = Modifier.padding(bottom = 6.dp),
+            modifier = Modifier
+                .padding(bottom = 6.dp)
+                .size(34.dp),
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
+            Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Rounded.KeyboardArrowUp,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = "All apps",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Medium,
+                    contentDescription = "Open all apps",
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
@@ -643,13 +773,17 @@ private fun LauncherBottomBar(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                LAUNCHER_DOCK_APPS.forEach { app ->
-                    LauncherIconSlot(
-                        entry = LauncherEntry.VaultAppEntry(app),
-                        ui = ui,
-                        iconSize = 50.dp,
-                        modifier = Modifier.weight(1f),
-                    )
+                LAUNCHER_DOCK_SLOTS.forEach { app ->
+                    if (app == null) {
+                        Spacer(Modifier.weight(1f))
+                    } else {
+                        LauncherIconSlot(
+                            entry = LauncherEntry.VaultAppEntry(app),
+                            ui = ui,
+                            iconSize = 50.dp,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
         }
@@ -911,7 +1045,7 @@ private fun ClonedAppsHint(
                 )
                 Text(
                     text = if (engineAvailable) {
-                        "Tap Cloned Apps above to add apps from your phone, then long-press any " +
+                        "Tap Manage Apps above to add apps from your phone, then long-press any " +
                             "cloned app on Home or in All Apps to manage it."
                     } else {
                         "The virtual app engine could not start on this device."
@@ -938,6 +1072,37 @@ private fun AllAppsDrawer(
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val blocker = remember { MutableInteractionSource() }
+    val closeThreshold = with(LocalDensity.current) { 96.dp.toPx() }
+    // Swiping down past the top of the app grid closes All Apps, like pulling the drawer down.
+    val dragTotal = remember { floatArrayOf(0f) }
+    val closeOnPullDown = remember(onClose, closeThreshold) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || available.y < 0f) {
+                    dragTotal[0] = 0f
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                if (source != NestedScrollSource.UserInput) return Offset.Zero
+                if (available.y > 0f) {
+                    dragTotal[0] += available.y
+                    if (dragTotal[0] > closeThreshold) {
+                        dragTotal[0] = 0f
+                        onClose()
+                    }
+                } else if (available.y < 0f) {
+                    dragTotal[0] = 0f
+                }
+                return Offset.Zero
+            }
+        }
+    }
 
     LaunchedEffect(focusSearch) {
         if (focusSearch) {
@@ -1015,9 +1180,21 @@ private fun AllAppsDrawer(
         }
 
         if (entries.isEmpty()) {
+            val emptyDrag = remember { floatArrayOf(0f) }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .pointerInput(onClose, closeThreshold) {
+                        detectVerticalDragGestures(
+                            onDragStart = { emptyDrag[0] = 0f },
+                            onVerticalDrag = { _, dragAmount -> emptyDrag[0] += dragAmount },
+                            onDragEnd = {
+                                if (emptyDrag[0] > closeThreshold) onClose()
+                                emptyDrag[0] = 0f
+                            },
+                            onDragCancel = { emptyDrag[0] = 0f },
+                        )
+                    }
                     .padding(horizontal = 32.dp, vertical = 48.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1029,8 +1206,13 @@ private fun AllAppsDrawer(
                     modifier = Modifier.size(36.dp),
                 )
                 Text(
-                    text = "No apps found",
+                    text = if (query.isBlank()) {
+                        "No apps found"
+                    } else {
+                        "No apps found matching \"${query.trim()}\""
+                    },
                     style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
                 )
                 Text(
                     text = "Try a different app name or package.",
@@ -1042,7 +1224,9 @@ private fun AllAppsDrawer(
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(LAUNCHER_COLUMNS),
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(closeOnPullDown),
                 contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -1103,7 +1287,7 @@ private fun LauncherEntryInfoDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     TextButton(onClick = onOpenClonedApps) {
-                        Text("Manage in Cloned Apps")
+                        Text("Manage cloned apps")
                     }
                 }
             }
