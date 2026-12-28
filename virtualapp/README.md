@@ -221,6 +221,23 @@ not included. Changes made for CalcVault:
       (11 `LauncherModelTest` tests, +3 launcher cases). The connectivity fix has not yet been
       verified on a device by the maintainer.
 
+13. **Dynamic broadcast receiver flag fix for Android 14–16 (v1.1.7)** —
+    - `client/env/SpecialComponentList.java`: added `android.intent.action.PROXY_CHANGE` to
+      `SYSTEM_BROADCAST_ACTION` so Cronet's `ProxyChangeListener` protected-broadcast registration
+      is not rewritten to `_VA_protected_*`; added `isSystemBroadcastAction(action)`.
+    - `client/hook/proxies/am/MethodProxies.java` (`RegisterReceiver`, inherited by
+      `RegisterReceiverWithFeature`): detects when every action in the filter is a passthrough
+      system broadcast; otherwise, on API 33+, if the guest supplied neither `RECEIVER_EXPORTED`
+      nor `RECEIVER_NOT_EXPORTED`, adds `RECEIVER_NOT_EXPORTED` (or `RECEIVER_EXPORTED` when
+      `RECEIVER_VISIBLE_TO_INSTANT_APPS` is set). Argument indices derive from the existing
+      per-API receiver/filter/permission indices (flags are `mRequiredPermissionIndex + 2`: index 6
+      for `registerReceiver`, index 8 for `registerReceiverWithFeature` on Android 12+). Fixes the
+      Android 16 `SecurityException: One of RECEIVER_EXPORTED or RECEIVER_NOT_EXPORTED should be
+      specified…` reported from Discord/Cronet in v1.1.6, and the same crash class for any guest
+      registering custom-action dynamic receivers.
+    - No new permission, manifest or JNI change. App tests remain 78 JVM tests across 10 classes.
+      Not yet verified on a device by the maintainer.
+
 ## Thread-safety / behaviour notes
 
 - The app calls `VirtualCore.get().startup()` in `attachBaseContext` before any activity or service

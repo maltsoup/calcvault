@@ -67,6 +67,13 @@ Out of scope / known limitations (documented in the README):
   the call (fixing a Discord/Cronet crash). Cloned apps already run under CalcVault's UID and
   network permissions, so this does not grant additional access; it only makes the UID argument
   match the actual binder caller.
+- **Dynamic receiver export flag fallback (since v1.1.7):** on Android 13+, when a cloned app
+  registers a non-system broadcast receiver without `RECEIVER_EXPORTED` / `RECEIVER_NOT_EXPORTED`,
+  the engine adds `RECEIVER_NOT_EXPORTED` (or `RECEIVER_EXPORTED` if the guest requested
+  `RECEIVER_VISIBLE_TO_INSTANT_APPS`) so Android 14+ accepts the registration. This keeps guest
+  receivers unexported unless the guest asked to export them; all clones and the host share
+  CalcVault's UID. `android.intent.action.PROXY_CHANGE` is passed through as a protected system
+  broadcast instead of being rewritten.
 
 ## Release verification
 

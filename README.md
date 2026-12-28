@@ -205,6 +205,19 @@ device and are never uploaded.
   has not yet been verified on a device. Only these three explicit-UID connectivity methods are
   hooked; normal public APIs that do not pass a guest UID rely on the engine's existing
   package-name rewriting.
+- **Dynamic receiver flag fix on Android 14–16 (v1.1.7)** — the user's copied v1.1.6 report showed
+  **Discord/Cronet** crashing in `ProxyChangeListener.start` with
+  `SecurityException: One of RECEIVER_EXPORTED or RECEIVER_NOT_EXPORTED should be specified when a
+  receiver isn't being registered exclusively for system broadcasts`. VirtualApp was rewriting the
+  protected `android.intent.action.PROXY_CHANGE` broadcast to a `_VA_protected_*` action, so
+  Android 16 no longer treated the legacy two-argument `registerReceiver()` call as a
+  system-broadcast-only registration. `PROXY_CHANGE` is now passed through unchanged, and the
+  `registerReceiver` / `registerReceiverWithFeature` proxies add `RECEIVER_NOT_EXPORTED` (or
+  `RECEIVER_EXPORTED` when `RECEIVER_VISIBLE_TO_INSTANT_APPS` was requested) when a guest supplies
+  no export flag for a non-system filter on Android 13+. Because clones and the host share
+  CalcVault's UID, non-exported receivers still receive system and in-vault broadcasts. This also
+  fixes the same crash class for every cloned app that dynamically registers custom-action
+  receivers. No new permission or native change; not yet runtime-verified on a device.
 
 **Virtual space reality check (read before relying on it):**
 - It is **experimental**. The upstream fork targets Android 5–14 and explicitly warns that it is
@@ -399,20 +412,20 @@ PIN-wrapped blob ──RSA-2048 OAEP-SHA256 with Android Keystore key (non-expor
   stack trace and Android's documented permission requirement, but has not been re-tested on that
   device either. v1.1.4's launcher-style Home, cloned-app crash diagnostics and
   `android:largeHeap="true"` change, v1.1.5's rebuilt launcher Home, task-reorder fix and expanded
-  diagnostics, and v1.1.6's launcher alignment and connectivity UID fix have **not** been verified
-  on a device by the maintainer; `largeHeap` is a compatibility mitigation for apps like Discord,
-  not a confirmed Discord fix. Verification for v1.1.6 was: compilation, **78 passing JVM unit
-  tests** across 10 classes (expression engine, PIN lockout, calculator helpers, vault crypto,
-  `ClientTransactionHandler` API 28–36 binary signatures/proxy overrides, 13 launch diagnostics /
-  task-id / split-metadata tests, 8 read-only cloned-APK staging tests, 9 crash-store tests, 9
-  cloned-app failure-formatting/matching tests, and 11 launcher page/filter/prefs-model tests), a
-  signed release build, `lintVitalRelease`, merged-manifest inspection (`versionCode=9`,
-  `versionName=1.1.6`, unchanged permissions, `largeHeap=true`, `usesCleartextTraffic=true`),
-  `zipalign` and `apksigner` verification. Other runtime behaviour (hidden-API bypass on Android
-  15/16, foreground-service limits, guest icons, `FLAG_SECURE` handoff, external launcher
-  launching, the aligned launcher Home, the connectivity fix on devices and the Clock fix)
-  likewise remains untested end-to-end by the maintainer. Please report device results via GitHub
-  Issues.
+  diagnostics, v1.1.6's launcher alignment and connectivity UID fix, and v1.1.7's dynamic
+  receiver fix have **not** been verified on a device by the maintainer; `largeHeap` is a
+  compatibility mitigation for apps like Discord, not a confirmed Discord fix. Verification for
+  v1.1.7 was: compilation, **78 passing JVM unit tests** across 10 classes (expression engine, PIN
+  lockout, calculator helpers, vault crypto, `ClientTransactionHandler` API 28–36 binary
+  signatures/proxy overrides, 13 launch diagnostics / task-id / split-metadata tests, 8 read-only
+  cloned-APK staging tests, 9 crash-store tests, 9 cloned-app failure-formatting/matching tests,
+  and 11 launcher page/filter/prefs-model tests), a signed release build, `lintVitalRelease`,
+  merged-manifest inspection (`versionCode=10`, `versionName=1.1.7`, unchanged permissions,
+  `largeHeap=true`, `usesCleartextTraffic=true`), `zipalign` and `apksigner` verification. Other
+  runtime behaviour (hidden-API bypass on Android 15/16, foreground-service limits, guest icons,
+  `FLAG_SECURE` handoff, external launcher launching, the aligned launcher Home, the connectivity
+  and receiver fixes on devices, and the Clock fix) likewise remains untested end-to-end by the
+  maintainer. Please report device results via GitHub Issues.
 - **Not a system-level app hider or a full launcher replacement.** Cloning an app does not hide or
   uninstall the copy on your phone, does not hide CalcVault itself beyond its `Calculator`
   label/icon, and does not stop Android recents or notifications from showing cloned apps. The
@@ -437,7 +450,9 @@ PIN-wrapped blob ──RSA-2048 OAEP-SHA256 with Android Keystore key (non-expor
   unlocked (every 2 seconds and on resume). Since v1.1.6, ConnectivityService calls that carry an
   explicit UID (`getNetworkInfoForUid`, `getActiveNetworkForUid`,
   `getActiveNetworkInfoForUid`) receive CalcVault's real host UID instead of the guest virtual UID
-  (the Discord/Cronet Android 16 crash). Failure exit reasons are Java/native crash, ANR,
+  (the Discord/Cronet Android 16 crash), and since v1.1.7 dynamic receivers without an explicit
+  export flag get `RECEIVER_NOT_EXPORTED` and `PROXY_CHANGE` is no longer rewritten (the
+  Cronet/dynamic-receiver crash class on Android 14–16). Failure exit reasons are Java/native crash, ANR,
   initialization failure, excessive resource usage, dependency died, unknown/other, fatal signals
   other than SIGKILL (9) and SIGTERM (15), and non-zero `EXIT_SELF` exit codes; normal
   user/package/freezer stops and low-memory kills are not treated as failures. Native/ANR traces
@@ -595,9 +610,10 @@ LGPL-3.0 Substrate components in `virtualapp/licenses/LGPL-3.0.txt`):
 ## Roadmap
 
 - More runtime verification of the virtual space on real devices (Android 13–16), including the
-  v1.1.5 Clock task-reorder fix and expanded diagnostics, the v1.1.6 launcher alignment, and
-  confirming on-device that the v1.1.6 Connectivity UID rewrite fixes Discord's Android 16 crash
-  (and collecting fresh diagnostic reports for any app that still fails).
+  v1.1.5 Clock task-reorder fix and expanded diagnostics, the v1.1.6 launcher alignment, the
+  v1.1.7 dynamic receiver flag fix, and confirming on-device that the Connectivity UID rewrite and
+  receiver fixes let Discord/Cronet and other cloned apps run (collecting fresh diagnostic reports
+  for any app that still fails).
 - Optional per-clone permission prompts and hardware-permission support.
 - Optional biometric unlock (Keystore user-auth-bound key).
 - Encrypted vault backup/export and import.

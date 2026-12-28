@@ -89,6 +89,10 @@ public final class SpecialComponentList {
         SYSTEM_BROADCAST_ACTION.add("android.intent.action.SIM_STATE_CHANGED");
         SYSTEM_BROADCAST_ACTION.add("android.location.PROVIDERS_CHANGED");
         SYSTEM_BROADCAST_ACTION.add("android.location.MODE_CHANGED");
+        // Cronet's ProxyChangeListener registers this protected broadcast with the legacy
+        // two-argument registerReceiver() overload. Rewriting it to a _VA_protected_ action makes
+        // Android 14+ reject the registration with a SecurityException.
+        SYSTEM_BROADCAST_ACTION.add("android.intent.action.PROXY_CHANGE");
 
         ACTION_BLACK_LIST.add("android.appwidget.action.APPWIDGET_UPDATE");
 
@@ -113,6 +117,11 @@ public final class SpecialComponentList {
      */
     public static boolean isActionInBlackList(String action) {
         return ACTION_BLACK_LIST.contains(action);
+    }
+
+    /** Returns true when this action is passed through to the system without VA rewriting. */
+    public static boolean isSystemBroadcastAction(String action) {
+        return SYSTEM_BROADCAST_ACTION.contains(action);
     }
 
     /**

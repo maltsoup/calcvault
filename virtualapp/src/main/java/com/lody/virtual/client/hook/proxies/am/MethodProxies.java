@@ -7,6 +7,7 @@ import android.app.IServiceConnection;
 import android.app.Notification;
 import android.app.Service;
 import android.content.ComponentName;
+import android.content.Context;
 import android.content.IIntentReceiver;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -1348,7 +1349,37 @@ class MethodProxies {
             MethodParameterUtils.replaceFirstAppPkg(args);
             args[mRequiredPermissionIndex] = null;
             IntentFilter filter = (IntentFilter) args[mIntentFilterIndex];
+            boolean systemOnly = filter != null && filter.countActions() > 0;
+            if (systemOnly) {
+                for (int i = 0; i < filter.countActions(); i++) {
+                    if (!SpecialComponentList.isSystemBroadcastAction(filter.getAction(i))) {
+                        systemOnly = false;
+                        break;
+                    }
+                }
+            }
             SpecialComponentList.protectIntentFilter(filter);
+            // Android 14+ (targetSdk 34+) requires an explicit export flag for dynamically
+            // registered receivers unless every action is a protected system broadcast. VA
+            // rewrites non-whitelisted actions to _VA_protected_* so they are not protected
+            // anymore, which made registrations such as Cronet's fail with a SecurityException.
+            // Keep flags supplied by the guest; when no export flag is set, mark the receiver
+            // not exported (all cloned apps share CalcVault's UID, and system broadcasts are
+            // still delivered to non-exported receivers).
+            int flagsIndex = mRequiredPermissionIndex + 2;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    && !systemOnly
+                    && args.length > flagsIndex
+                    && mIIntentReceiverIndex < args.length
+                    && args[mIIntentReceiverIndex] != null
+                    && args[flagsIndex] instanceof Integer) {
+                int flags = (Integer) args[flagsIndex];
+                if ((flags & (Context.RECEIVER_EXPORTED | Context.RECEIVER_NOT_EXPORTED)) == 0) {
+                    flags |= (flags & Context.RECEIVER_VISIBLE_TO_INSTANT_APPS) != 0
+                            ? Context.RECEIVER_EXPORTED : Context.RECEIVER_NOT_EXPORTED;
+                    args[flagsIndex] = flags;
+                }
+            }
             if (args.length > mIIntentReceiverIndex && IIntentReceiver.class.isInstance(args[mIIntentReceiverIndex])) {
                 final IInterface old = (IInterface) args[mIIntentReceiverIndex];
                 if (!IIntentReceiverProxy.class.isInstance(old)) {
