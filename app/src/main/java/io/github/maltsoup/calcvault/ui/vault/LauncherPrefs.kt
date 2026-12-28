@@ -6,7 +6,7 @@ import android.content.Context
  * Tiny preference store for the vault launcher layout and home options: which cloned apps the
  * user removed from the Home workspace, the chosen wallpaper and whether newly cloned apps are
  * added to Home automatically. Removing from Home only hides the shortcut; the app stays
- * installed in the virtual space and remains available in the All Apps drawer and Cloned Apps
+ * installed in the virtual space and remains available in the All Apps drawer and Manage Apps
  * manager.
  */
 object LauncherPrefs {

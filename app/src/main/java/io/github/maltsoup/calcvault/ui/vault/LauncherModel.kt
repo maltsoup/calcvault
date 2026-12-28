@@ -25,24 +25,26 @@ sealed interface LauncherEntry {
 }
 
 const val LAUNCHER_COLUMNS = 4
-const val LAUNCHER_FIRST_PAGE_CAPACITY = 16
-const val LAUNCHER_PAGE_CAPACITY = 16
+const val LAUNCHER_ROWS = 4
+const val LAUNCHER_FIRST_PAGE_CAPACITY = LAUNCHER_COLUMNS * LAUNCHER_ROWS
+const val LAUNCHER_PAGE_CAPACITY = LAUNCHER_COLUMNS * LAUNCHER_ROWS
 
 /**
- * Five-slot bottom dock laid out like the reference launcher's hotseat: Gallery and Settings
- * on the left, a gap in the middle slot, then Record (Videos) and one more app on the right.
- * `null` marks the empty slot so the remaining icons keep their positions.
+ * Five-icon bottom dock in the style of Lawnchair/Launcher3's transparent hotseat. Images and
+ * Settings sit on the left like the reference launcher's Gallery/Settings slots, Manage Apps
+ * fills the middle slot, and Videos/Files sit on the right. All built-in vault destinations are
+ * one tap away from every workspace page.
  */
-val LAUNCHER_DOCK_SLOTS: List<VaultLauncherApp?> = listOf(
+val LAUNCHER_DOCK_SLOTS: List<VaultLauncherApp> = listOf(
     VaultLauncherApp.IMAGES,
     VaultLauncherApp.SETTINGS,
-    null,
+    VaultLauncherApp.CLONED_APPS,
     VaultLauncherApp.VIDEOS,
     VaultLauncherApp.FILES,
 )
 
 /** Apps kept in the fixed bottom dock, available on every workspace page. */
-val LAUNCHER_DOCK_APPS: List<VaultLauncherApp> = LAUNCHER_DOCK_SLOTS.filterNotNull()
+val LAUNCHER_DOCK_APPS: List<VaultLauncherApp> = LAUNCHER_DOCK_SLOTS
 
 /** Wallpapers offered by the launcher's long-press "Wallpapers" option. */
 enum class LauncherWallpaper(val id: String, val label: String) {
@@ -77,8 +79,9 @@ fun hiddenPackagesAfterInstall(
 }
 
 /**
- * Splits the workspace icons across pages in a 4-column, 4-row grid. The Cloned Apps manager is
- * always the first workspace icon, followed by cloned apps that are not hidden from Home.
+ * Splits the cloned-app Home shortcuts across pages in a 4-column, 4-row workspace grid.
+ * Built-in vault destinations live in the dock; an empty workspace still has one blank page so
+ * the pager and page indicator behave like a real launcher.
  */
 fun buildLauncherPages(
     clonedOnHome: List<VaultApp>,
@@ -87,9 +90,8 @@ fun buildLauncherPages(
 ): List<List<LauncherEntry>> {
     require(firstPageCapacity >= 1) { "firstPageCapacity must be positive" }
     require(pageCapacity >= 1) { "pageCapacity must be positive" }
-    val items = ArrayList<LauncherEntry>(clonedOnHome.size + 1)
-    items += LauncherEntry.VaultAppEntry(VaultLauncherApp.CLONED_APPS)
-    items += clonedOnHome.map { LauncherEntry.ClonedAppEntry(it) }
+    val items = clonedOnHome.map { LauncherEntry.ClonedAppEntry(it) }
+    if (items.isEmpty()) return listOf(emptyList())
 
     val pages = ArrayList<List<LauncherEntry>>()
     pages += items.subList(0, minOf(firstPageCapacity, items.size)).toList()

@@ -25,13 +25,12 @@ class LauncherModelTest {
     }
 
     @Test
-    fun emptyHomeStillHasClonedAppsManagerOnFirstPage() {
+    fun emptyHomeGetsOneBlankPageAndManageAppsStaysInDock() {
         val pages = buildLauncherPages(emptyList())
         assertEquals(1, pages.size)
-        assertEquals(1, pages[0].size)
-        val entry = pages[0][0]
-        assertTrue(entry is LauncherEntry.VaultAppEntry)
-        assertEquals(VaultLauncherApp.CLONED_APPS, (entry as LauncherEntry.VaultAppEntry).app)
+        assertTrue(pages[0].isEmpty())
+        assertEquals(VaultLauncherApp.CLONED_APPS, LAUNCHER_DOCK_SLOTS[2])
+        assertEquals(LAUNCHER_DOCK_SLOTS, LAUNCHER_DOCK_APPS)
     }
 
     @Test
@@ -39,29 +38,30 @@ class LauncherModelTest {
         val fifteen = apps(15)
         val single = buildLauncherPages(fifteen)
         assertEquals(1, single.size)
-        assertEquals(LAUNCHER_FIRST_PAGE_CAPACITY, single[0].size)
+        assertEquals(15, single[0].size)
         assertEquals(LauncherEntry.ClonedAppEntry(fifteen.last()), single[0].last())
 
-        val cloned = apps(16)
-        val overflow = buildLauncherPages(cloned)
+        val sixteen = apps(16)
+        val full = buildLauncherPages(sixteen)
+        assertEquals(1, full.size)
+        assertEquals(LAUNCHER_FIRST_PAGE_CAPACITY, full[0].size)
+        assertEquals(LauncherEntry.ClonedAppEntry(sixteen.last()), full[0].last())
+
+        val seventeen = apps(17)
+        val overflow = buildLauncherPages(seventeen)
         assertEquals(2, overflow.size)
         assertEquals(LAUNCHER_FIRST_PAGE_CAPACITY, overflow[0].size)
         assertEquals(1, overflow[1].size)
-        assertEquals(LauncherEntry.ClonedAppEntry(cloned.last()), overflow[1][0])
-        // Cloned Apps always leads the workspace.
-        assertEquals(
-            LauncherEntry.VaultAppEntry(VaultLauncherApp.CLONED_APPS),
-            overflow[0][0],
-        )
+        assertEquals(LauncherEntry.ClonedAppEntry(seventeen.last()), overflow[1][0])
 
         val many = buildLauncherPages(apps(40))
-        assertEquals(listOf(16, 16, 9), many.map { it.size })
+        assertEquals(listOf(16, 16, 8), many.map { it.size })
         val flattened = many.flatten()
-        assertEquals(41, flattened.size)
-        assertEquals(41, flattened.map { it.key }.toSet().size)
+        assertEquals(40, flattened.size)
+        assertEquals(40, flattened.map { it.key }.toSet().size)
         assertEquals(
             apps(40).map { "cloned:${it.packageName}" },
-            flattened.drop(1).map { it.key },
+            flattened.map { it.key },
         )
     }
 
@@ -69,10 +69,10 @@ class LauncherModelTest {
     fun rowsUseFourColumns() {
         val entries = buildLauncherPages(apps(5)).first()
         val rows = splitLauncherRows(entries)
-        assertEquals(listOf(4, 2), rows.map { it.size })
+        assertEquals(listOf(4, 1), rows.map { it.size })
         assertEquals(entries, rows.flatten())
         assertEquals(
-            listOf(3, 3),
+            listOf(3, 2),
             splitLauncherRows(entries, columns = 3).map { it.size },
         )
         assertEquals(entries, splitLauncherRows(entries, columns = 3).flatten())
@@ -127,25 +127,28 @@ class LauncherModelTest {
     }
 
     @Test
-    fun dockMatchesReferenceFiveSlotLayoutWithCenterGap() {
+    fun dockMatchesLawnchairStyleFiveSlotLayout() {
         assertEquals(
             listOf(
                 VaultLauncherApp.IMAGES,
                 VaultLauncherApp.SETTINGS,
-                null,
+                VaultLauncherApp.CLONED_APPS,
                 VaultLauncherApp.VIDEOS,
                 VaultLauncherApp.FILES,
             ),
             LAUNCHER_DOCK_SLOTS,
         )
-        assertEquals(LAUNCHER_DOCK_SLOTS.filterNotNull(), LAUNCHER_DOCK_APPS)
-        assertTrue(VaultLauncherApp.CLONED_APPS !in LAUNCHER_DOCK_APPS)
+        assertEquals(LAUNCHER_DOCK_SLOTS, LAUNCHER_DOCK_APPS)
+        assertEquals(5, LAUNCHER_DOCK_SLOTS.size)
+        assertEquals(LAUNCHER_DOCK_SLOTS.size, LAUNCHER_DOCK_SLOTS.toSet().size)
+        assertEquals(VaultLauncherApp.entries.toSet(), LAUNCHER_DOCK_SLOTS.toSet())
     }
 
     @Test
     fun firstPageIsFullFourByFourGrid() {
-        assertEquals(16, LAUNCHER_COLUMNS * 4)
-        assertEquals(LAUNCHER_COLUMNS * 4, LAUNCHER_FIRST_PAGE_CAPACITY)
+        assertEquals(4, LAUNCHER_ROWS)
+        assertEquals(16, LAUNCHER_COLUMNS * LAUNCHER_ROWS)
+        assertEquals(LAUNCHER_COLUMNS * LAUNCHER_ROWS, LAUNCHER_FIRST_PAGE_CAPACITY)
         assertEquals(LAUNCHER_FIRST_PAGE_CAPACITY, LAUNCHER_PAGE_CAPACITY)
     }
 

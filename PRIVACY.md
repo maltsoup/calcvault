@@ -22,11 +22,12 @@ and the **experimental virtual space** for cloned apps.
 
 ## Launcher-style Home and external launcher picker
 
-- **No network access of its own.** The launcher-style Home screen (rebuilt in v1.1.5 and aligned
-  with the reference launcher in v1.1.6 with original Material-color gradient wallpapers,
-  swipeable 4×4 workspace pages, a five-slot hotseat with a center gap for
-  Images/Settings/Videos/Files, All Apps with search, and long-press Home options) reads local
-  state only. It shows no clock widget, weather or other online content.
+- **No network access of its own.** The built-in Home launcher (rebuilt in v1.1.8 in
+  Lawnchair/Launcher3 style with original Material-color gradient wallpapers, swipeable 4×4
+  workspace pages, a transparent icon-only five-slot dock for Images/Settings/Manage Apps/
+  Videos/Files, a translucent All Apps drawer with a search pill, and floating long-press Home
+  options) is original Compose code and reads local state only. It shows no clock widget, weather
+  or other online content.
 - **Local Home state stays on device.** The preferred external launcher package name, theme choice,
   cloned-app last-launch record (`filesDir/cloned-app-last-launch.txt`), the diagnostics dismissed
   marker (`cloned_app_diagnostics` preferences) and the vault launcher's local Home state
@@ -43,8 +44,10 @@ and the **experimental virtual space** for cloned apps.
   settings screen.
 - **Optional Lawnchair link:** if Lawnchair is not installed, **Get Lawnchair** opens
   `https://github.com/LawnchairLauncher/lawnchair/releases/latest` in your browser. CalcVault sends
-  no data with that link and makes no network request itself. CalcVault does not bundle Lawnchair
-  or copy any launcher, calculator or reference-app assets or code.
+  no data with that link and makes no network request itself. CalcVault does not bundle the
+  Lawnchair app or copy any Lawnchair, Launcher3, launcher, calculator or reference-app assets or
+  code; its built-in Home is an original Compose implementation modeled on Lawnchair/Launcher3
+  behavior.
 
 ## Cloned-app diagnostics (local only, updated in v1.1.5)
 

@@ -5,14 +5,15 @@ plus an **experimental virtual space** for cloning and running other Android app
 
 CalcVault is an original, open-source Android app written in Kotlin with Jetpack Compose and Material 3.
 It is designed to look and feel like a modern calculator app; type your PIN and press `=` to open the
-private space behind it. Unlocking lands on an original Material You launcher-style **Home** screen:
-a wallpaper gradient with swipeable 4×4 workspace pages holding the **Manage Apps** manager and
-cloned app icons, a five-slot hotseat with a center gap for **Images**, **Settings**, **Videos** and
-**Files**, and an **All Apps** drawer with search opened by swiping up or tapping the handle.
-Long-press empty Home for wallpapers, Home settings and locking the vault; long-press any icon for
-launcher options (open, add/remove cloned apps from Home, app info). A picker for external home
-launchers already installed on your phone (such as Lawnchair, if you have installed it) lives in
-Settings.
+private space behind it. Unlocking lands on a built-in **Home** launcher modeled on
+Lawnchair/Launcher3: an original launcher drawn in Compose over a full-screen gradient wallpaper,
+with a 4×4 workspace for cloned app icons, a transparent icon-only five-slot dock (**Images**,
+**Settings**, **Manage Apps**, **Videos**, **Files**), a page indicator when there are multiple
+pages, and a translucent **All Apps** drawer with a pill search field opened by swiping up anywhere
+on Home. Long-press empty Home for wallpapers, Home settings and locking the vault; long-press any
+icon for launcher options (open, add/remove cloned apps from Home, app info). A picker for external
+home launchers already installed on your phone (such as Lawnchair, if you have installed it) lives
+in Settings. No Lawnchair, AOSP Launcher3 or reference-app code, resources or icons are bundled.
 Vault contents stay on your device and are encrypted at rest. There are no accounts, no ads, no
 analytics and no tracking; cloned-app crash and launch-failure reports are kept locally on the
 device and are never uploaded.
@@ -38,29 +39,29 @@ device and are never uploaded.
 - Adaptive launcher icon with a monochrome layer for themed icons; the launcher label is `Calculator`.
 
 ### Vault (unlocked by PIN + `=`)
-- **Launcher-style Home** (default landing screen, rebuilt in v1.1.5 and aligned with the
-  reference launcher in v1.1.6): an original Material You launcher-style vault home drawn in
-  Compose from Material colors, layout and icons. A dynamic wallpaper gradient with soft radial
-  glows backs swipeable **workspace pages**:
-  - **Plain 4×4 workspace** — no clock or search widget (matching the reference default layout).
-    Page 1 is a full four-column, four-row grid (16 icons) starting with the **Manage Apps**
-    manager icon (badge showing the cloned-app count) followed by cloned app icons that are not
-    hidden from Home. With no clones, a hint card opens Manage Apps (or explains that the
-    virtual-space engine could not start). Later pages appear automatically with 16 icons each and
-    page-indicator dots.
-  - **All Apps drawer** — swipe up anywhere on the workspace or tap the circular up-arrow handle
-    above the hotseat to open the full drawer listing every built-in vault app (Images, Videos,
-    Files, Manage Apps, Settings) first and then all cloned apps, with case-insensitive search
-    over app labels and package names. Pull down past the top, Back, the down arrow or the scrim
-    closes the drawer.
-  - **Five-slot hotseat** — a rounded translucent dock with a center gap mirrors the reference
-    hotseat positions: **Images** (Gallery slot), **Settings**, an empty middle slot, **Videos**
-    (Record slot) and **Files** (filling the reference Camera slot, since CalcVault has no
-    Camera). Images, Videos and Files show count badges.
-  - **Long-press Home options** — long-press empty workspace for **Wallpapers** (four original
-    Material You gradient wallpapers: Material You, Dawn, Mist, Terra), **Home settings** (an
-    **Add new cloned apps to Home** switch, default on, which only affects new installs; a button
-    to restore icons hidden from Home; and a shortcut to launcher settings) and **Lock vault**.
+- **Home launcher** (default landing screen, rebuilt in v1.1.8 in Lawnchair/Launcher3 style): an
+  original launcher drawn in Compose from Material colors, layout and icons. A full-screen dynamic
+  wallpaper gradient with soft radial glows backs:
+  - **4×4 workspace pages** — four columns by four rows (16 cloned app icons per page), no clock
+    or search widget, icons spread across the full grid. All built-in vault destinations live in
+    the dock, so the workspace starts clean; with no cloned apps a quiet caption replaces the
+    grid, and with no virtual-space engine a caption explains that it could not start. Later
+    pages appear automatically with 16 cloned apps each and a page indicator above the dock.
+  - **Transparent five-icon dock** — **Images**, **Settings**, **Manage Apps**, **Videos**,
+    **Files**, with dock labels hidden like Lawnchair's hotseat. Manage Apps fills the middle slot
+    and sits with Images/Settings on the left and Videos/Files on the right, mirroring the
+    reference launcher's five-slot positions (Gallery, Settings, center, Record, Camera slot,
+    since CalcVault has no Camera app). No dock pill background, count badges or up-arrow handle.
+  - **All Apps drawer** — swipe up anywhere on Home (workspace or dock) to open a translucent scrim
+    over the wallpaper with a pill search field and a 4-column app grid listing every built-in
+    vault app (Images, Videos, Files, Manage Apps, Settings) first and then all cloned apps, with
+    case-insensitive search over app labels and package names. Pull down past the top of the grid
+    or press Back to close it.
+  - **Long-press Home options** — long-press empty workspace for a floating panel with
+    **Wallpapers** (four original Material You gradient wallpapers: Material You, Dawn, Mist,
+    Terra), **Home settings** (an **Add new cloned apps to Home** switch, default on, which only
+    affects new installs; a button to restore icons hidden from Home; and a shortcut to launcher
+    settings) and **Lock vault**.
   - **Long-press icon menu** — Open, **Remove from Home** / **Add to Home** (cloned apps only; this
     only hides/shows the Home shortcut, the app stays installed, remains in All Apps and Manage
     Apps, and stays where it is on updates), and **App info**. The App info dialog explains that
@@ -68,20 +69,23 @@ device and are never uploaded.
     private storage and can be managed in Manage Apps.
   - Home layout state is stored locally in app-private SharedPreferences (`vault_launcher`:
     `hidden_home_packages`, `wallpaper_id`, `add_new_to_home`); no network access is involved.
-    Detail screens have a back arrow and lock button in the top bar (the bottom navigation bar is
-    gone); Back in a drawer closes it, Back on a detail screen returns to Home, Back on Home locks
-    the vault.
-  - No Google Calculator, AOSP Launcher3 or reference-app assets or code are copied. The
-    reference's proprietary built-in modules (Icon Disguise, How to hide, Arrows Game, Browser, H5
-    game, ads/purchase/rate modules) and Camera/Gallery are not replicated; Manage Apps and Files
-    stand in for them, and All Apps lists vault/cloned apps rather than phone apps with Hide/Dual
-    import badges.
+    Status and navigation bar icons are white over the wallpaper on Home and follow the app theme
+    on detail screens. Detail screens have a back arrow and lock button in the top bar (the bottom
+    navigation bar is gone); Back closes All Apps/overlays, Back on a detail screen returns to
+    Home, Back on Home locks the vault.
+  - **Honest scope** — the built-in Home is a Compose launcher-style screen inside CalcVault, not
+    an Android `HOME` activity. It does not yet implement drag-and-drop icon repositioning,
+    folders, app widgets, icon packs or notification dots, and it lists vault/cloned apps rather
+    than phone home-screen apps. No Google Calculator, AOSP Launcher3, Lawnchair or reference-app
+    assets or code are copied. The reference's proprietary built-in modules (Icon Disguise, How
+    to hide, Arrows Game, Browser, H5 game, ads/purchase/rate modules) and Camera/Gallery are not
+    replicated; Manage Apps and Files stand in for them.
 - **Launcher picker** (in **Settings**): lists home launchers already installed on the phone
   (detected through the `HOME` intent, for example Lawnchair when you install it separately). You
   can pick a preferred launcher, open it with **Open**, or jump to Android's default-home screen
   with **Default home settings**. If Lawnchair is not installed, an optional **Get Lawnchair**
-  button opens its GitHub releases page in your browser. CalcVault does not bundle or modify
-  Lawnchair. Opening another launcher leaves Calculator, so the vault locks automatically; the
+  button opens its GitHub releases page in your browser. CalcVault does not bundle or modify the
+  Lawnchair app. Opening another launcher leaves Calculator, so the vault locks automatically; the
   chosen launcher package name is stored in app-private preferences.
 - **Images**: encrypted grid of thumbnails, zoomable full-screen viewer (pinch/double-tap).
 - **Videos**: encrypted grid with thumbnails and duration, in-app player.
@@ -304,25 +308,27 @@ this repository's Releases, verify the hash and signer.
 1. **First launch** — create a 4–8 digit PIN (not starting with 0). It is entered twice. The vault
    opens to launcher-style **Home** immediately after setup.
 2. **Later** — the app opens as a normal calculator. Type your PIN and press `=`. The vault opens
-   on the **Home** screen: tap the **Images**, **Settings**, **Videos** or **Files** icons in the
-   hotseat (the middle slot is an empty gap, like the reference launcher), tap the **Manage Apps**
-   icon (or any cloned app) on the workspace, or swipe the workspace for more pages. Swipe up on
-   the workspace or tap the up-arrow handle above the hotseat to open the full All Apps drawer and
-   search; pull down, Back, the down arrow or the scrim closes it.
-3. **Home options and icon options** — long-press empty Home for **Wallpapers**, **Home settings**
-   (Add new cloned apps to Home, restore hidden icons, open launcher settings) and **Lock vault**.
-   Long-press any icon on Home or in All Apps for **Open**, **Remove from Home** / **Add to Home**
-   (cloned apps; this only hides/shows the shortcut) and **App info**.
+   on the **Home** screen: a full-screen wallpaper with a transparent five-icon dock (**Images**,
+   **Settings**, **Manage Apps**, **Videos**, **Files** — dock labels are hidden), 4×4 pages for
+   cloned apps, and a page indicator above the dock when there is more than one page. Swipe left
+   or right on the workspace for more pages; swipe up anywhere on Home (workspace or dock) to open
+   the translucent All Apps drawer and search; pull down past the top of the grid or press Back to
+   close it.
+3. **Home options and icon options** — long-press empty Home for the floating options panel with
+   **Wallpapers**, **Home settings** (Add new cloned apps to Home, restore hidden icons, open
+   launcher settings) and **Lock vault**. Long-press any icon on Home or in All Apps for **Open**,
+   **Remove from Home** / **Add to Home** (cloned apps; this only hides/shows the shortcut) and
+   **App info**.
 4. **Locking** — press the lock button in a detail top bar, long-press empty Home and choose
    **Lock vault**, press Back on Home (Back in a detail screen returns to Home first, and in All
    Apps closes the drawer), or leave the app (including launching a cloned app or another
    launcher). The next time Calculator is shown, it is locked.
 5. **Wrong PIN** — after 5 wrong PINs the keypad refuses PIN attempts for 30 seconds (persisted
    across restarts). Other calculations still work.
-6. **Virtual space** — tap the **Manage Apps** icon on Home (or in All Apps), then tap an app from
-   the phone list to clone it (or **Install APK** to pick an APK file). Tap the cloned app on Home,
-   in All Apps or in the Manage Apps manager to launch it. Use the trash icon on a cloned app to
-   remove its virtual copy and data.
+6. **Virtual space** — tap the **Manage Apps** icon in the middle of the dock (or in All Apps),
+   then tap an app from the phone list to clone it (or **Install APK** to pick an APK file). Tap
+   the cloned app on Home, in All Apps or in the Manage Apps manager to launch it. Use the trash
+   icon on a cloned app to remove its virtual copy and data.
 7. **Cloned-app diagnostics** — if a cloned app crashes, exits abnormally, fails to launch or is
    stopped by Android, CalcVault catches it while the vault is unlocked (it re-checks every
    2 seconds and on resume) and shows a **Cloned app stopped** or **Cloned app didn't open** dialog
@@ -333,7 +339,8 @@ this repository's Releases, verify the hash and signer.
    phone. Select one, tap **Open** to launch it, or tap **Default home settings** to choose your
    phone's default home app. If Lawnchair is not installed, tap **Get Lawnchair** to open its
    releases page in a browser; install it separately, then return to pick it here. CalcVault's
-   built-in Home screen is its own launcher-style vault home, not a system Home replacement.
+   built-in Home is a Compose launcher modeled on Lawnchair/Launcher3 inside the vault, not an
+   Android system Home replacement.
 
 > **PIN rule on the calculator:** while the vault is locked, pressing `=` on a *bare 4–8 digit
 > number* is a PIN attempt. That is the unlock gesture, so a plain 4–8 digit number cannot be
@@ -410,32 +417,38 @@ PIN-wrapped blob ──RSA-2048 OAEP-SHA256 with Android Keystore key (non-expor
   not been re-tested on the device yet. The user also reported a Clock `moveTaskToFront`
   `SecurityException` (missing `REORDER_TASKS`) on Android 16; v1.1.5's fix is based on that
   stack trace and Android's documented permission requirement, but has not been re-tested on that
-  device either. v1.1.4's launcher-style Home, cloned-app crash diagnostics and
+  device either. The user reported after v1.1.6 that almost every cloned app still failed and
+  supplied the v1.1.6 Discord report whose Cronet stack trace is shown in the v1.1.7 notes;
+  v1.1.7 addresses that Android 14–16 dynamic-receiver crash class but has **not yet been
+  confirmed on the device**. v1.1.4's launcher-style Home, cloned-app crash diagnostics and
   `android:largeHeap="true"` change, v1.1.5's rebuilt launcher Home, task-reorder fix and expanded
-  diagnostics, v1.1.6's launcher alignment and connectivity UID fix, and v1.1.7's dynamic
-  receiver fix have **not** been verified on a device by the maintainer; `largeHeap` is a
-  compatibility mitigation for apps like Discord, not a confirmed Discord fix. Verification for
-  v1.1.7 was: compilation, **78 passing JVM unit tests** across 10 classes (expression engine, PIN
-  lockout, calculator helpers, vault crypto, `ClientTransactionHandler` API 28–36 binary
-  signatures/proxy overrides, 13 launch diagnostics / task-id / split-metadata tests, 8 read-only
-  cloned-APK staging tests, 9 crash-store tests, 9 cloned-app failure-formatting/matching tests,
-  and 11 launcher page/filter/prefs-model tests), a signed release build, `lintVitalRelease`,
-  merged-manifest inspection (`versionCode=10`, `versionName=1.1.7`, unchanged permissions,
-  `largeHeap=true`, `usesCleartextTraffic=true`), `zipalign` and `apksigner` verification. Other
-  runtime behaviour (hidden-API bypass on Android 15/16, foreground-service limits, guest icons,
-  `FLAG_SECURE` handoff, external launcher launching, the aligned launcher Home, the connectivity
-  and receiver fixes on devices, and the Clock fix) likewise remains untested end-to-end by the
-  maintainer. Please report device results via GitHub Issues.
+  diagnostics, v1.1.6's launcher alignment and connectivity UID fix, v1.1.7's dynamic receiver
+  fix, and v1.1.8's Lawnchair/Launcher3-style launcher rebuild have **not** been verified on a
+  device by the maintainer; `largeHeap` is a compatibility mitigation for apps like Discord, not a
+  confirmed Discord fix. Verification for v1.1.8 was: compilation, **78 passing JVM unit tests**
+  across 10 classes (expression engine, PIN lockout, calculator helpers, vault crypto,
+  `ClientTransactionHandler` API 28–36 binary signatures/proxy overrides, 13 launch diagnostics /
+  task-id / split-metadata tests, 8 read-only cloned-APK staging tests, 9 crash-store tests, 9
+  cloned-app failure-formatting/matching tests, and 11 launcher page/filter/prefs-model tests), a
+  signed release build, `lintVitalRelease`, merged-manifest inspection (`versionCode=11`,
+  `versionName=1.1.8`, unchanged permissions, `largeHeap=true`, `usesCleartextTraffic=true`),
+  `zipalign` and `apksigner` verification. Other runtime behaviour (hidden-API bypass on Android
+  15/16, foreground-service limits, guest icons, `FLAG_SECURE` handoff, external launcher
+  launching, the rebuilt launcher Home and system-bar icons, the connectivity and receiver fixes
+  on devices, and the Clock fix) likewise remains untested end-to-end by the maintainer. Please
+  report device results via GitHub Issues.
 - **Not a system-level app hider or a full launcher replacement.** Cloning an app does not hide or
   uninstall the copy on your phone, does not hide CalcVault itself beyond its `Calculator`
   label/icon, and does not stop Android recents or notifications from showing cloned apps. The
   original app on the phone stays installed and visible. The built-in Home screen (rebuilt in
-  v1.1.5, aligned in v1.1.6) is an original launcher-*style* vault home inside CalcVault, not an
-  Android `HOME` activity: CalcVault cannot be selected as the phone's default launcher. The
-  external-launcher card in Settings only detects and opens launchers installed separately;
-  CalcVault does not bundle Lawnchair and cannot set another app as your default home without
-  Android's Home settings screen. CalcVault also does not provide Google Play Store, Google Play
-  services or Google account sign-in inside the virtual space.
+  v1.1.8 in Lawnchair/Launcher3 style) is an original Compose launcher inside CalcVault, not an
+  Android `HOME` activity: CalcVault cannot be selected as the phone's default launcher, and the
+  built-in Home does not yet have drag-and-drop icon repositioning, folders, app widgets, icon
+  packs or notification dots. The external-launcher card in Settings only detects and opens
+  launchers installed separately; CalcVault does not bundle the Lawnchair app and cannot set
+  another app as your default home without Android's Home settings screen. CalcVault also does
+  not provide Google Play Store, Google Play services or Google account sign-in inside the
+  virtual space.
 - **Cloned apps may fail.** Engine limitations include: no dangerous runtime permissions granted
   (camera, microphone, location, contacts, storage, etc.), no per-app network blocking, no GMS
   installation, fake/fallback signatures on some Android versions, SELinux denials, scoped-storage
@@ -526,15 +539,20 @@ Full steps and verification commands are in [RELEASING.md](RELEASING.md).
 
 ### About Lawnchair
 
-CalcVault does **not** include Lawnchair or any other launcher code, resources or icons. The
-Settings Home launcher section only asks Android for apps that declare a `HOME` activity (using the
-`<queries>` entry in the manifest), shows their own icons and labels, and starts the package you
-choose when you tap **Open**. CalcVault's own launcher-style Home screen (rebuilt in v1.1.5,
-aligned with the reference launcher's layout in v1.1.6) is drawn in Compose from Material colors,
-original layout, original gradient wallpapers and Material icons; it copies no Google Calculator,
-AOSP Launcher3 or reference-app assets/code and is not an Android `HOME` activity. Lawnchair
-is a separate open-source project distributed under its own license; install it from its own
-release channel if you want to use it. The optional **Get Lawnchair** button opens
+CalcVault does **not** include the Lawnchair app, and does not copy Lawnchair or AOSP Launcher3
+code, resources, icons or assets. [Lawnchair](https://github.com/LawnchairLauncher/lawnchair)
+(Apache-2.0) and AOSP Launcher3 are open-source references for how the built-in Home behaves; the
+implementation in `HomeTab.kt` is original Compose code: a full-screen wallpaper, 4×4 workspace
+pages, a transparent icon-only five-slot dock, a page indicator above the dock, a translucent All
+Apps drawer with a pill search field, floating long-press Home options, a full-screen wallpaper
+picker and white system-bar icons on Home. It is not an Android `HOME` activity and currently has
+no drag-and-drop repositioning, folders or widgets.
+
+The Settings Home launcher section only asks Android for apps that declare a `HOME` activity
+(using the `<queries>` entry in the manifest), shows their own icons and labels, and starts the
+package you choose when you tap **Open**. Lawnchair is a separate open-source project distributed
+under its own license; install it from its own release channel if you want to use it as your
+phone's launcher. The optional **Get Lawnchair** button opens
 `https://github.com/LawnchairLauncher/lawnchair/releases/latest` in your browser.
 
 ### Tech stack
@@ -565,7 +583,7 @@ app/src/main/java/io/github/maltsoup/calcvault/
   virtual/ClonedAppFailures.kt # pure failure/exit-reason models, merging, report formatting, launch encoding
   ui/CalculatorScreen.kt       # calculator facade, PIN setup, history
   ui/vault/VaultScreen.kt      # launcher-home navigation shell, top bar, snackbar, dialogs, pickers, crash polling
-  ui/vault/HomeTab.kt          # launcher-style home (wallpapers, 4x4 pages, 5-slot hotseat, All Apps/search, Home options, icon menus)
+  ui/vault/HomeTab.kt          # Lawnchair/Launcher3-style home (wallpapers, 4x4 pages, transparent 5-icon dock, All Apps/search pill, Home options, icon menus)
   ui/vault/LauncherModel.kt    # pure launcher layout/filter/prefs/wallpaper model (JVM-tested)
   ui/vault/LauncherPrefs.kt    # local hidden-from-Home, wallpaper and Add-new-to-Home preferences
   ui/vault/CrashDiagnosticsUi.kt   # cloned-app crash dialog + Settings diagnostics section
@@ -611,9 +629,11 @@ LGPL-3.0 Substrate components in `virtualapp/licenses/LGPL-3.0.txt`):
 
 - More runtime verification of the virtual space on real devices (Android 13–16), including the
   v1.1.5 Clock task-reorder fix and expanded diagnostics, the v1.1.6 launcher alignment, the
-  v1.1.7 dynamic receiver flag fix, and confirming on-device that the Connectivity UID rewrite and
-  receiver fixes let Discord/Cronet and other cloned apps run (collecting fresh diagnostic reports
-  for any app that still fails).
+  v1.1.7 dynamic receiver flag fix, the v1.1.8 Lawnchair/Launcher3-style launcher rebuild, and
+  confirming on-device that the Connectivity UID rewrite and receiver fixes let Discord/Cronet
+  and other cloned apps run (collecting fresh diagnostic reports for any app that still fails).
+- Launcher features still to consider: drag-and-drop icon repositioning, folders, app widgets,
+  icon pack support and notification dots.
 - Optional per-clone permission prompts and hardware-permission support.
 - Optional biometric unlock (Keystore user-auth-bound key).
 - Encrypted vault backup/export and import.

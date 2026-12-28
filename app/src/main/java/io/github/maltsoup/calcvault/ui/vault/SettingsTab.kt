@@ -161,11 +161,12 @@ fun SettingsTab(repo: VaultRepository, onNotify: (String) -> Unit = {}) {
             )
             NoteText(
                 "Not affiliated with Google, Lawnchair or with any “Calculator Vault” app. " +
-                    "Lawnchair is a separate launcher app that CalcVault can list and open when " +
-                    "you have installed it; CalcVault does not include it. The virtual space " +
-                    "uses the open-source VirtualApp engine (Apache-2.0); cloned apps run under " +
-                    "this app's identity and may not work on every Android version or with every " +
-                    "app.",
+                    "The built-in Home is an original Compose launcher modeled on " +
+                    "Lawnchair/Launcher3 behavior; no Lawnchair code, resources or icons are " +
+                    "bundled. Lawnchair is a separate launcher app that CalcVault can list and " +
+                    "open when you have installed it. The virtual space uses the open-source " +
+                    "VirtualApp engine (Apache-2.0); cloned apps run under this app's identity " +
+                    "and may not work on every Android version or with every app.",
             )
         }
     }
