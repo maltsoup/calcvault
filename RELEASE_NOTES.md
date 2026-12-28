@@ -1,165 +1,174 @@
-# CalcVault v1.1.4 — launcher-style Home, cloned-app crash diagnostics, large-heap flag
+# CalcVault v1.1.5 — rebuilt launcher-style vault Home, Clock task-reorder fix, diagnosable launch failures
 
-This release turns the vault's landing screen into an original Material You **launcher-style Home**
-screen right after unlock, adds on-device **cloned-app crash diagnostics** so failures like the
-reported Discord crash can finally be identified, and sets `android:largeHeap="true"` on the host
-application as a compatibility mitigation for large cloned apps.
+This release rebuilds the vault's landing screen into a fuller launcher-style Home (swipeable
+workspace pages, fixed dock, All Apps drawer with search and long-press app menus), fixes the
+reported **Clock** crash on Android 16 (`moveTaskToFront` without `REORDER_TASKS`), and makes
+cloned-app failures — including launch failures and engine-process exits — visible and copyable
+while the vault stays unlocked.
 
-> **Reality check before installing.** v1.1.4 was built and checked locally with compilation, JVM
-> unit tests, and APK/manifest/signature inspection only — **no device or emulator run was
-> performed by the maintainer** (emulators were intentionally avoided due to low RAM and no device
-> is attached). Real-device tests by the user confirmed that **Clock** clones and launches on
-> v1.1.3, and that **Discord** clones, launches, shows its main screen, and then crashes. The
-> Discord crash could not be reproduced locally and its root cause is **not confirmed**; static
-> inspection of the Discord XAPK did not isolate a definite cause. v1.1.4's launcher-style Home,
-> the crash dialog/Settings diagnostics UI, and the large-heap change have **not** been verified on
-> a device by the maintainer, and `largeHeap` is a mitigation, not a confirmed Discord fix. If
-> Discord still crashes, the app should now capture why — see
-> [“If Discord or another cloned app still crashes”](#if-discord-or-another-cloned-app-still-crashes).
+> **Reality check before installing.** v1.1.5 was built and checked locally with compilation, **75
+> passing JVM unit tests**, and APK/manifest/signature inspection only — **no device or emulator
+> run was performed by the maintainer** (emulators were intentionally avoided due to low RAM and no
+> device is attached). Real-device tests by the user confirmed that **Clock** clones and launches on
+> v1.1.3, that Clock's options menu crashed on Android 16 with
+> `SecurityException: Permission Denial: moveTaskToFront() ... requires
+> android.permission.REORDER_TASKS`, and that **Discord** clones, launches, shows its main screen
+> and then crashes. The Clock fix follows Android's documented permission requirement and the
+> reported stack trace, but has **not** been re-tested on that device. Discord's root cause is
+> **still not confirmed or fixed**; v1.1.4/v1.1.5 diagnostics are intended to capture it. The
+> rebuilt launcher Home and the new diagnostics UI/polling have **not** been verified on a device
+> by the maintainer. If a clone fails, copy the diagnostic report — see
+> [“If Clock, Discord or another cloned app still fails”](#if-clock-discord-or-another-cloned-app-still-fails).
 
 ## User request for this release
 
-The user asked for the vault to open directly to a launcher/home screen like the one they expected
-from a calculator-vault app, with the Images and Videos vaults presented as apps on that home
-screen, and for a way to diagnose why cloned Discord crashes after its main screen appears. The
-home screen is implemented from scratch with original Compose layout, Material colors and Material
-icons; no Google Calculator, AOSP Launcher3, reference-app assets or code are copied.
+The user asked for the vault to be a real launcher where vault options and cloned apps are
+first-class launcher apps (not a pretend launcher), for the cloned Clock crash to be fixed, and
+for Discord failures to be diagnosable and copyable. The launcher Home is implemented
+independently in Compose with original layout, Material colors and Material icons; **no Google
+Calculator, AOSP Launcher3, reference-app assets or code are copied**. CalcVault still does not
+bundle another launcher (such as Lawnchair), and remains an internal launcher-style vault home, not
+an Android `HOME` activity.
 
-## What's new in v1.1.4
+## What's new in v1.1.5
 
-### Launcher-style Home immediately after unlock
-- **Material You wallpaper and clock** — Home draws a soft vertical gradient from the current
-  dynamic color scheme (Android 12+) or the built-in fallback palette (older Android), with a
-  diagonal primary/tertiary glow, a large 64sp clock, live date, a circular lock button, and a
-  “Vault unlocked · on this device only” pill. The clock updates every 15 seconds from device
-  local time.
-- **App grid** — a four-column grid with a **Cloned Apps** manager tile (badge showing the number
-  of cloned apps) followed by one icon per cloned app (guest icon + label, dimmed overlay with a
-  spinner while launching; tap to launch with the same controller guards as before). With no
-  clones, a hint card opens the Cloned Apps manager (or explains that the virtual-space engine
-  could not start). A short privacy note reminds the user that only vault items are encrypted by
-  the PIN.
-- **Vault apps in a dock** — a translucent rounded dock at the bottom holds **Images**, **Videos**,
-  **Files** and **Settings** app icons, with count badges for images, videos and files. Tapping an
-  icon opens that vault screen; the Cloned Apps tile opens the cloned-app manager.
-- **No bottom navigation bar** — detail screens now have a top app bar with a back arrow (returns
-  to Home) and the lock button. Back on a detail screen returns to Home; Back on Home locks the
-  vault. The Home Scaffold is transparent with zero content insets; the snackbar host uses
-  navigation-bar padding.
-- **Wording** — the Photos vault is labelled **Images**, and the Apps manager is labelled
-  **Cloned Apps** on Home and in its top bar. FAB labels are “Add images”, “Add videos”, “Add
-  files” and “Install APK”. Empty-state and delete-dialog wording follows the same naming.
-- **External launcher picker moved to Settings** — the card that lists launchers already installed
-  on the phone (detected through the `HOME` intent, e.g. Lawnchair if installed separately) is now
-  Settings-only, since the vault Home screen is itself a launcher-style home. CalcVault still does
-  not bundle or copy any launcher; the optional **Get Lawnchair** button still opens its releases
-  page in the browser.
-- **Not a system Home replacement** — CalcVault does not declare a `HOME` intent-filter and cannot
-  be chosen as the phone's default launcher. This is a launcher-*style* home inside the vault.
+### Rebuilt launcher-style vault Home
+- **Swipeable workspace pages** — a `HorizontalPager` workspace backed by an original dynamic-color
+  wallpaper gradient with soft radial glows. Page 1 holds the clock/date widget, a circular lock
+  button, a search pill and a four-column grid starting with the **Cloned Apps** manager icon
+  (count badge) followed by cloned app icons. Later pages hold 16 icons each and page-indicator
+  dots appear when there is more than one page. If there are no cloned apps, a hint card opens
+  Cloned Apps (or explains that the virtual-space engine could not start).
+- **Page-0 widget** — a large light-weight 64sp clock (`HH:mm`) and live date refreshed every 15
+  seconds from device local time, a lock button, and a launcher-style **Search apps** pill that
+  opens All Apps with the search field focused.
+- **Fixed dock** — a rounded translucent dock on every page holds **Images**, **Videos**, **Files**
+  and **Settings** as app icons, with count badges for images, videos, files and (on the workspace
+  icon) cloned apps.
+- **All Apps drawer** — opens from the search pill or the **All apps** handle (or search widget)
+  with a slide/fade animation. It lists the five built-in vault apps first (Images, Videos, Files,
+  Cloned Apps, Settings) and then every installed cloned app, with case-insensitive search over
+  app labels, ids and package names. Back or the down arrow closes the drawer before the vault's
+  Back handler runs.
+- **Long-press icon menus** — long-pressing any icon on Home or in All Apps opens a dropdown with
+  **Open**, **Add to Home** / **Remove from Home** (cloned apps only) and **App info**. Removing a
+  clone from Home only hides its Home shortcut: the app stays installed, remains in All Apps and
+  Cloned Apps, and reappears on Home after an update/reinstall. Hidden package names are stored
+  locally in app-private SharedPreferences (`vault_launcher` / `hidden_home_packages`, sorted and
+  newline-encoded).
+- **App info dialogs** — built-in vault apps show a description; cloned apps show package name and
+  an explicit reminder that cloned apps run under Calculator's identity, store their data
+  unencrypted in Calculator's private storage (outside the vault PIN boundary), and can be managed
+  in Cloned Apps.
+- **Launching state and navigation** — a cloned app shows a dimmed overlay/spinner while
+  launching; detail screens keep the top bar with back and lock buttons and the bottom navigation
+  bar stays removed. Icon clicks, dock clicks, drawer search, page swipes and long-press menus are
+  wired through pure, JVM-tested layout/filter helpers (`LauncherModel.kt`).
+- **Settings wording fix** — the external **Home launcher** card now says it opens a chosen launcher
+  “from here” and explains that CalcVault's own launcher-style Home (pages, dock, All Apps, search)
+  is built in and stays inside Calculator. The picker was already Settings-only.
 
-### Cloned-app crash diagnostics (local only)
-- **Java crash capture in the engine** — new pure-Java `GuestCrashStore`
-  (`virtualapp/.../helper/crash/GuestCrashStore.java`) stores bounded uncaught-exception reports
-  (max 48K characters, newest 8 kept) in the host app's private
-  `filesDir/guest-crashes/crash-<ms>-<random>.txt`. `VClientImpl`'s default uncaught-exception
-  handler and `RootThreadGroup.uncaughtException` call `recordGuestCrash(t, e)` **before** the
-  engine's existing crash handling. Each report includes time (epoch + UTC), guest package,
-  guest process, thread, host stub process name (`:p0`, …), device manufacturer/model, Android
-  API/release, ABIs, host CalcVault version, guest target SDK, guest base/split APK paths and
-  native library dir, a sanitized context line or two, a `---` separator and the Java stack trace. `recordGuestCrash` is best-effort and never
-  throws; retention pruning and header/line truncation keep the store small.
-- **Android exit reasons (API 30+)** — host-side `ClonedAppDiagnostics` combines Java reports with
-  `ActivityManager.getHistoricalProcessExitReasons` for CalcVault's own stub processes (`:p0`,
-  `:p1`, …; the `:x` engine process is skipped). Failure reasons kept are `REASON_CRASH` (Java
-  crash), `REASON_CRASH_NATIVE` (native crash, with status/signal and tombstone),
-  `REASON_ANR` (not responding) and `REASON_INITIALIZATION_FAILURE`; normal exits, user stops, low
-  memory kills and other reasons are not treated as crashes. Where Android provides a trace
-  (native tombstone or ANR trace), at most 24KB is read; if none exists the report says so.
-  Duplicate `REASON_CRASH` exit entries within 15 seconds of a captured Java crash for the same
-  process are folded into the richer Java report.
-- **Last-launch attribution** — before `VirtualSpace.launchApp`, the Cloned Apps controller writes
-  the timestamp, package and label of the launched clone to `filesDir/cloned-app-last-launch.txt`.
-  Java reports carry their own guest package; system exit reasons have no package name, so they
-  are matched to the last launch approximately (5 seconds before through 24 hours after the
-  launch). That attribution is intentionally documented as approximate, not definitive.
-- **Unseen-crash dialog on unlock** — after unlocking, Home checks for the newest failure from the
-  last launch that has not been dismissed or copied and shows a **“Cloned app stopped”** dialog
-  with the app label/package, failure kind and time, headline, and a scrollable monospace report
-  (detail headline plus full report). Buttons are **Copy details** (places the report on the
-  clipboard) and **Dismiss**; either marks that timestamp seen via
-  `cloned_app_diagnostics`/`seen_until_ms` in app-private SharedPreferences. The dialog is only
-  shown once per unseen failure.
-- **Settings → Cloned-app diagnostics** — a new section (before About) lists up to 5 recent
-  failures (newest first), opens the same details dialog for any entry, and offers **Copy reports**
-  (formats up to 5 entries, bounded to 64K characters) and **Clear** (deletes stored report files
-  and resets the dismissed marker). A note explains that Java stack traces are only available for
-  uncaught Java exceptions, while Android stops for native crashes/ANRs are listed only when the
-  system records them.
-- **Privacy** — reports never leave the device automatically and there is no crash-reporting SDK.
-  They are stored unencrypted in CalcVault's private storage (outside the vault PIN boundary), are
-  only copied to the clipboard when the user taps Copy, and can contain sensitive details (package
-  names, paths, memory addresses, exception messages), so review before sharing. Clearing app
-  data or uninstalling CalcVault removes them.
+### Clock crash fix (Android 16 `REORDER_TASKS`)
+- **Skip unnecessary reorder** — in `ActivityStack` the engine no longer calls
+  `moveTaskToFront` when the reused task is the same task the activity is starting from; that call
+  was unnecessary and Android 16 rejects it without `REORDER_TASKS`.
+- **Never crash on denied reorder** — any remaining `moveTaskToFront` call is wrapped in
+  `try/catch` for `SecurityException`/`Throwable`, logs a warning via `VLog.w`, and falls through
+  to starting the activity on the task instead of throwing out of the guest's
+  `startActivityForResult` call.
+- **Manifest permission** — CalcVault now declares the normal install-time
+  `android.permission.REORDER_TASKS` permission so the engine can bring an existing virtual task to
+  the front. No dangerous runtime permission or prompt is added, and no re-clone is needed.
 
-### Large-heap host flag
-- **`android:largeHeap="true"`** is now set on CalcVault's `<application>`. Cloned apps run inside
-  CalcVault's stub processes, so a guest that declares `largeHeap` (Discord's manifest does) only
-  receives the larger heap ceiling if the host process has it. This raises the heap limit available
-  to cloned apps; it does not reserve memory up front and is not a permission. It is a plausible
-  compatibility mitigation for memory-heavy apps such as Discord on low-RAM devices, but it is
-  **not confirmed** to fix the reported Discord crash.
+### Diagnostics that catch failures while unlocked
+- **Polling instead of one-shot unlock check** — `VaultScreen` checks
+  `ClonedAppDiagnostics.latestUnseen` every 2 seconds while the vault is composed (on
+  `Dispatchers.IO`) and again on `ON_RESUME`, closing the gap where a clone died before
+  Calculator left the foreground. **Settings → Cloned-app diagnostics** refreshes every 3 seconds
+  and lists up to 8 recent entries.
+- **Engine-side launch failures are recorded** — `GuestCrashStore` gained
+  `writeLaunchFailure` / `writeLaunchFailureAt` / `formatLaunchFailure` and a `Kind:` header
+  (`crash` or `launch`; missing headers default to `crash`). `ClonedAppDiagnostics.recordLaunchFailure`
+  writes a `Kind: launch` report with host process, host version, Android API/release, device,
+  guest label, recorded launch time and the engine error text. `VirtualSpaceController.launch`
+  records both immediate launch errors and late callback errors, and the unseen-failure dialog
+  uses the title **“Cloned app didn't open”** for launch failures (vs **“Cloned app stopped”** for
+  crashes/exits). Launch failures appear in Settings and copied reports like crashes.
+- **Broader exit-reason capture** — on Android 11+ (API 30+) exit-reason collection now includes
+  the `:x` engine process as well as guest stub processes (`:p0`, …), labelled “engine process”,
+  reads up to 32 history entries, and classifies failures with `isFailureExitReason(reason, status)`:
+  Java crash, native crash, ANR, initialization failure, excessive resource usage, dependency died,
+  unknown/other, fatal `SIGNALED` exits (non-zero status other than SIGKILL 9 / SIGTERM 15), and
+  non-zero `EXIT_SELF` exit codes. Normal user/package/freezer stops and low-memory kills remain
+  excluded so closing a working clone does not raise a false notice.
+- **Cleaner copyable detail** — the crash/launch dialog no longer repeats the headline when the
+  report body already begins with it; diagnostics store new launch-failure reports alongside crash
+  reports under the same bounds (newest 8 files, max 48K chars each).
+- **Still local-only** — no new SDK, no network transmission, no upload. Reports remain
+  unencrypted app-private files outside the vault PIN boundary and are copied to the clipboard only
+  when you tap **Copy details** / **Copy reports**.
 
 ### Tests
-- **New `GuestCrashStoreTest`** (7 JVM tests): report format/headline, truncation to 48K chars,
-  header sanitization and context lines, write/list ordering, retention pruning to 8 newest files,
-  package filtering/latest lookup, and clear (including temp files).
-- **New `ClonedAppFailuresTest`** (9 JVM tests): exit-reason labels/descriptions/failure
-  classification, launch-window matching, Java-vs-exit dedupe and newest-first merge, unseen
-  failure selection, time formatting, bounded report formatting, and last-launch encoding/decoding
-  with sanitization.
-- **Full suite: 65/65 JVM unit tests pass** (49 previous + 16 new).
+- **New `LauncherModelTest`** (8 JVM tests): hidden-package filtering, empty-Home lead icon, page
+  capacities/order, four-column row splitting, All Apps ordering and search (labels, package names,
+  vault-only matches, blank query, no results), stable unique keys, dock contents and hidden
+  package preference encoding/decoding/sanitising.
+- **`GuestCrashStoreTest`** (9 JVM tests, +2): launch-failure round-trip and `Kind:` distinction
+  from crashes, plus launch-failure formatting, sanitisation, bounds and null handling.
+- **`ClonedAppFailuresTest`** (9 JVM tests, updated): SIGKILL/SIGTERM and low-memory/user/system
+  stops excluded, fatal signals and non-zero `EXIT_SELF` included, new exit descriptions and
+  `Launch failed` kind label.
+- **Full suite: 75/75 JVM unit tests pass** across 10 test classes (3 calculator helpers, 11
+  calculator engine, 5 PIN throttle, 5 vault crypto, 4 transaction-handler signatures, 13 launch
+  diagnostics, 8 read-only cloned-APK, 9 crash store, 9 cloned-app failures, 8 launcher model).
 
 ## Permissions and manifest changes
 
-- **No new Android permissions.** The permission set is unchanged: `INTERNET`,
-  `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `WAKE_LOCK`, `FOREGROUND_SERVICE`,
-  `FOREGROUND_SERVICE_DATA_SYNC` (plus AndroidX's signature-level
-  `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`). No dangerous runtime permissions.
+- **Added `android.permission.REORDER_TASKS`** — a normal install-time permission (not a dangerous
+  runtime permission) so the engine can bring an existing cloned-app task to the front on Android
+  16.
+- Permission set is now: `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `WAKE_LOCK`,
+  `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `REORDER_TASKS`, plus AndroidX's
+  signature-level `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. No dangerous runtime permissions.
 - `<queries>` is unchanged (`MAIN`/`LAUNCHER` and `MAIN`/`HOME`); `QUERY_ALL_PACKAGES` is still not
-  requested. `usesCleartextTraffic="true"` is unchanged (only so cloned apps can use plain HTTP).
-- **New manifest flag:** `android:largeHeap="true"` on `<application>`.
-- `versionCode` is now **7** and `versionName` is **1.1.4**; label remains `Calculator`.
+  requested. `usesCleartextTraffic="true"` and `largeHeap="true"` are unchanged.
+- `versionCode` is now **8** and `versionName` is **1.1.5**; label remains `Calculator`.
+- Added the Compose `androidx.compose.animation:animation` dependency (version managed by the
+  existing Compose BOM) for the All Apps drawer animation.
 - No changes to vault encryption, PIN/lockout, `FLAG_SECURE`, auto-lock lifecycle, vault formats,
   clone installation/storage or the engine's native library (`libva++.so` is unchanged).
 
 ## Discord status
 
-The user reported on v1.1.3 that Discord clones and launches, displays its main screen, and then
-crashes. The maintainer has no device/emulator to reproduce it and no crash log from that run, so
-**no specific Discord crash root cause has been confirmed or fixed** in v1.1.4. Static inspection
-of the user's Discord 359.24 XAPK showed a split-APK app (base + config splits) targeting SDK 36,
-with a custom `AppComponentFactory`, React Native/Hermes native libraries in the
-`config.arm64_v8a` split, two `extractNativeLibs=false` Krisp feature-split APKs, and
-`largeHeap=true`; the engine already copies base + split APKs read-only and extracts native
-libraries from every APK, and all splits pass zipalign 16KB checks. That analysis alone did not
-identify the crash, which is why v1.1.4 focuses on capturing the real failure and on the plausible
-large-heap gap.
+The user reported that Discord clones, launches, displays its main screen, and then crashes. The
+maintainer still has no device/emulator to reproduce it and no crash log; **no specific Discord
+root cause has been confirmed or fixed** in v1.1.5. Static inspection of the user's Discord 359.24
+XAPK (base 80MB + `config.arm64_v8a` 140MB native libs + config splits + Krisp splits, targetSdk 36,
+React Native/Hermes, custom `AppComponentFactory`, `largeHeap=true`) did not isolate a definite
+cause; note also that the manual **Install APK** picker accepts only a single APK, so a base-only
+Discord install lacks its native libraries — clone Discord from the phone so all splits are copied.
+v1.1.5 focuses on making the failure visible: polling while unlocked, engine launch-failure
+reports, the `:x` engine process in exit reasons, broader fatal exit reasons (including signals and
+non-zero self-exits), and launch-failure dialog/report support.
 
-## If Discord or another cloned app still crashes
+## If Clock, Discord or another cloned app still fails
 
-1. Install v1.1.4 over v1.1.3 (same signing key; vault and clones are kept).
-2. Launch Discord again and wait for it to stop. Return to CalcVault and unlock with your PIN.
-3. Home should show **“Cloned app stopped”** for the last launch. Tap **Copy details**.
-   - If the dialog was already dismissed or does not appear, open **Settings → Cloned-app
-     diagnostics**, tap the newest entry, or tap **Copy reports**.
-   - Note: system exit reasons require Android 11+ (API 30+). Uncaught Java exceptions are
-     captured by the engine on all supported versions (Android 8+). Native crashes or ANRs may
-     show only the exit reason and signal if Android did not retain a tombstone/ANR trace.
+1. Install v1.1.5 over v1.1.4 (same signing key; vault and clones are kept; no re-clone needed).
+2. If Clock's options menu still fails, or Discord stops/fails to open, return to CalcVault (unlock
+   with your PIN if needed).
+3. While the vault is unlocked, a **“Cloned app stopped”** or **“Cloned app didn't open”** dialog
+   should appear within a few seconds (it also checks on resume). Tap **Copy details**.
+   - If it was dismissed or does not appear, open **Settings → Cloned-app diagnostics**, tap the
+     newest entry, or tap **Copy reports** (refreshes every 3 seconds; up to 8 entries).
+   - System exit reasons require Android 11+ (API 30+). Engine-captured Java and launch-failure
+     reports exist on all supported versions (Android 8+). Native crashes/ANRs may show only the
+     exit reason and signal if Android did not retain a tombstone/ANR trace.
 4. Open a GitHub issue and paste the copied report (review it first — it can include paths and
    package names), along with:
    - phone model, Android version and OEM/ROM build;
-   - the Discord package name/version you cloned and whether re-cloning changes anything;
-   - what you saw (how long the main screen stayed up, any on-screen error or snackbar text);
+   - the affected app's package name/version and whether it was cloned from the phone (with all
+     splits) or installed from a single APK file;
+   - what you saw (how long the screen stayed up, any on-screen error or snackbar text);
    - if no diagnostic entry appears at all, `adb logcat` lines captured while launching, filtered
      for `CalcVault`, `TransactionHandlerProxy`, `TransactionHandlerStub`, `VClientImpl`,
      `VirtualActivityStack`, `VActivityManager`, `VirtualCore`, `PackageParserCompat`,
@@ -171,59 +180,65 @@ large-heap gap.
 | | |
 |---|---|
 | Package | `io.github.maltsoup.calcvault` |
-| Version | `1.1.4` (versionCode 7) |
+| Version | `1.1.5` (versionCode 8) |
 | Min / target SDK | 26 / 35 |
 | Label | `Calculator` |
-| APK size | 14,008,894 bytes (~13.36 MiB; minification/resource shrinking still disabled for VirtualApp reflection) |
-| APK SHA-256 | `2c56d48b2170b256b6e6c19f5f7bbe1a803878b6d37d1acff2f7c665702ab9e3` |
-| Signer certificate SHA-256 | `0751437048b8b803e717ded532998ca986cf33b0322b450b1f441b6eac529427` (same as v1.0.0–v1.1.3) |
-| Signer | `CN=CalcVault, OU=Open Source, O=CalcVault, L=Internet, ST=Internet, C=US` (RSA 4096; APK Signature Scheme v2) |
-| Native libraries | unchanged from v1.1.3 (no JNI changes): `libva++.so` for `arm64-v8a`, `armeabi-v7a`, `x86_64`, NDK r27d, stripped, 16 KB page aligned |
-| Checks | 65/65 JVM unit tests pass (7 new `GuestCrashStoreTest`, 9 new `ClonedAppFailuresTest`); `testDebugUnitTest assembleRelease` succeeds; `apksigner verify` passes (v2, 1 signer, expected certificate); `zipalign -c -P 16 4` passes; manifest inspected (`versionCode=7`, `versionName=1.1.4`, `largeHeap=true`, same permissions/queries) |
-| Not verified | **No on-device or emulator runtime test was performed by the maintainer for v1.1.4**: the launcher-style Home layout/dock, unseen-crash dialog, Settings diagnostics UI, Clipboard copy, Android exit-reason collection on a real device, `largeHeap` effect, and any change in Discord's behavior remain unconfirmed at runtime. Real-device tests by the user confirmed v1.1.3 Clock clone/launch works and that Discord launches, shows its main screen and then crashes (v1.1.3) |
+| APK size | 14,041,702 bytes (~13.39 MiB; minification/resource shrinking still disabled for VirtualApp reflection) |
+| APK SHA-256 | `c9688ea350b15e036bf2f76bf10021113ef8106b2d82f8f0459b3f49488a8dda` |
+| Signer certificate SHA-256 | `0751437048b8b803e717ded532998ca986cf33b0322b450b1f441b6eac529427` (same as v1.0.0–v1.1.4) |
+| Signer | `CN=CalcVault, OU=Open Source, O=CalcVault, L=Internet, ST=Internet, C=US` (RSA 4096; APK Signature Scheme v2, 1 signer) |
+| Native libraries | unchanged from v1.1.3/v1.1.4 (no JNI changes): `libva++.so` for `arm64-v8a`, `armeabi-v7a`, `x86_64`, NDK r27d, stripped, 16 KB page aligned |
+| Checks | 75/75 JVM unit tests pass across 10 classes; `testDebugUnitTest assembleRelease lintVitalRelease` succeeds; `apksigner verify` passes (v2, 1 signer, expected certificate); `zipalign -c -P 16 4` passes; manifest inspected (`versionCode=8`, `versionName=1.1.5`, `REORDER_TASKS`, `largeHeap=true`, `usesCleartextTraffic=true`, same queries) |
+| Not verified | **No on-device or emulator runtime test was performed by the maintainer for v1.1.5**: the rebuilt launcher Home (pages, dock, All Apps drawer/search, long-press menus, hidden-from-Home persistence, focus/animation behaviour), the Clock `moveTaskToFront` fix on Android 16, the dialog/Settings polling, launch-failure reports, `:x` engine-process exit reasons, and any change in Discord's behaviour remain unconfirmed at runtime. Real-device tests by the user confirmed v1.1.3 Clock clone/launch works, Clock's Android 16 options-menu crash, and that Discord launches, shows its main screen and then crashes (v1.1.3) |
 
 - **Build environment:** compilation, JVM tests, APK/manifest/signature inspection only. Please
   report device results and crashes via GitHub Issues.
 
 ## Upgrading
 
-- Install directly over v1.1.0–v1.1.3 (same signing key); existing vault data, cloned apps, clone
+- Install directly over v1.1.0–v1.1.4 (same signing key); existing vault data, cloned apps, clone
   data and PIN remain valid. No re-clone is required.
-- On first unlock after upgrading you land on the new launcher-style Home. Vault counts appear as
-  dock badges; cloned apps already installed in the virtual space appear in the grid.
-- The preferred external launcher (if you chose one) remains in app-private SharedPreferences; its
-  picker is now under **Settings → Home launcher**.
-- Existing clones are still healed to read-only on load/bind. New diagnostic files are only
-  written if a cloned app actually fails (or the last-launch record when you launch a clone).
+- On first unlock after upgrading you land on the rebuilt launcher-style Home. Vault counts appear
+  as dock badges; cloned apps already installed in the virtual space appear on the workspace
+  (unless previously removed from Home) and in All Apps.
+- `REORDER_TASKS` is an install-time permission granted automatically on install/update; Android
+  does not show a runtime prompt for it.
+- Existing clones are still healed to read-only on load/bind. The new `Kind: launch` reports are
+  only written if a launch fails; crash polling only reads local files/prefs and Android's
+  exit-reason history while the vault is unlocked.
 
 ## Known limitations
 
-- **v1.1.4 features are not device-verified by the maintainer; Discord is not confirmed fixed.**
-  See the reality check and Discord status above.
+- **v1.1.5 features are not device-verified by the maintainer; Discord and Clock are not confirmed
+  fixed on-device.** See the reality check, Clock fix and Discord status above.
 - **Diagnostics are best-effort.** Java reports exist only for uncaught Java exceptions caught by
-  the engine's uncaught handlers; native crashes and ANRs rely on Android's
+  the engine's uncaught handlers; launch reports only capture errors returned by the engine's
+  launch path/callback; native crashes and ANRs rely on Android's
   `getHistoricalProcessExitReasons` (API 30+) and produce a trace only if the system kept one.
-  Android 8–10 (API 26–29) have no exit-reason history and only Java reports. Low-memory kills,
-  user-swiped tasks and normal exits are not listed as failures. System exit reasons are attributed
-  to the last launched clone approximately (5s before to 24h after launch); a failure in another
-  stub process during that window may be attributed to the last clone, while Java reports retain
-  their guest package. Reports are unencrypted app-private files, can contain sensitive text, and
-  are only shared when you copy them yourself.
+  Android 8–10 (API 26–29) have no exit-reason history and only engine-captured Java/launch
+  reports. Low-memory kills, user-swiped tasks, normal exits and user/package/freezer stops are not
+  listed as failures. System exit reasons are attributed to the last launched clone approximately
+  (5s before to 24h after launch); a failure in another stub or engine process during that window
+  may be attributed to the last clone, while Java/launch reports retain their guest package.
+  Reports are unencrypted app-private files, can contain sensitive text, and are only shared when
+  you copy them yourself.
 - **No Google Play Store / GMS / Google account sign-in / purchases.** Apps needing Play services,
   Play Integrity or device attestation may crash, show errors or fail to open for reasons outside
   CalcVault's control.
-- **Not encrypted by the vault PIN:** cloned-app APKs and their data (and local crash reports) live
-  unencrypted in CalcVault's private storage (normal Android app sandbox, same UID as CalcVault).
-  Vault files remain AES-256-GCM encrypted.
+- **Not encrypted by the vault PIN:** cloned-app APKs and their data (and local crash/launch
+  reports and launcher hidden-app preferences) live unencrypted in CalcVault's private storage
+  (normal Android app sandbox, same UID as CalcVault). Vault files remain AES-256-GCM encrypted.
 - **Not a hardened sandbox or system app hider:** cloned apps run with CalcVault's UID and
   permissions; there is no per-app network blocking; no dangerous runtime permissions (camera,
   microphone, location, contacts, storage, etc.) are granted.
-- **Launcher limitations:** the built-in Home screen (v1.1.4) is an original launcher-style vault
+- **Launcher limitations:** the built-in Home screen (v1.1.5) is an original launcher-style vault
   home inside CalcVault, not an Android `HOME` activity and not a replacement system launcher.
   CalcVault cannot programmatically make another app your default home; use **Settings → Home
   launcher → Default home settings** and pick it in Android's UI. Some OEM skins may not expose a
   handler for `ACTION_HOME_SETTINGS` (the app falls back to the main Settings screen or reports
   that it could not open it). Lawnchair must be installed separately.
+- **Manual APK install is single-APK only** (no split/XAPK support); clone split-APK apps such as
+  Discord from the phone's installed-app list instead.
 - PIN only (no biometrics), no encrypted backup/export/import, no PIN recovery. Forgetting the PIN
   loses vault contents; cloned-app data can be removed by clearing app data or uninstalling.
 - Flash storage does not guarantee physical erasure of deleted ciphertext or deleted cloned-app
@@ -237,9 +252,9 @@ CalcVault is Apache-2.0. The virtual-space engine is a modified copy of the `lib
 distributed by the fork under Apache-2.0; license copy in `virtualapp/LICENSE-APACHE-2.0`). The
 original asLody/VirtualApp repository does not contain a LICENSE file, so its upstream licensing is
 historically ambiguous; CalcVault relies on the fork's Apache-2.0 grant and documents this
-provenance in `NOTICE` and `virtualapp/README.md`. The new `GuestCrashStore` and diagnostics code
-are original CalcVault code under Apache-2.0. The expanded `ClientTransactionHandler` stub and
-mirror/stub classes carry AOSP Apache-2.0 provenance.
+provenance in `NOTICE` and `virtualapp/README.md`. The `GuestCrashStore`, diagnostics code and
+launcher Home/model/preferences code are original CalcVault code under Apache-2.0. The expanded
+`ClientTransactionHandler` stub and mirror/stub classes carry AOSP Apache-2.0 provenance.
 
 The bundled engine and native `libva++.so` also include components under other licenses: Cydia
 Substrate hook code (LGPL-3.0-or-later; license copy in `virtualapp/licenses/LGPL-3.0.txt`), MIT

@@ -53,8 +53,10 @@ Expected:
 
 - `apksigner` reports `Verifies` with `CN=CalcVault, OU=Open Source, O=CalcVault, ...` and one signer.
 - Manifest permissions are exactly: `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`,
-  `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, plus the AndroidX-generated
-  signature-level `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. No dangerous runtime permissions.
+  `WAKE_LOCK`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`, `REORDER_TASKS` (added in
+  v1.1.5, a normal install-time permission so the engine can bring an existing cloned-app task to
+  the front on Android 16), plus the AndroidX-generated signature-level
+  `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. No dangerous runtime permissions.
 - `<queries>` contains `MAIN`/`LAUNCHER` and `MAIN`/`HOME` intent entries (for cloning phone apps
   and listing installed home launchers; no `QUERY_ALL_PACKAGES`).
 - `allowBackup=false`, `fullBackupContent=false`, `usesCleartextTraffic=true` (needed so cloned

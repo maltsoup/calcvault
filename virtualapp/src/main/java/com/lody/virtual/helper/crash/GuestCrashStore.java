@@ -34,6 +34,8 @@ public final class GuestCrashStore {
     public static final String DIRECTORY_NAME = "guest-crashes";
     public static final int MAX_STORED_FILES = 8;
     public static final int MAX_REPORT_CHARS = 48 * 1024;
+    public static final String KIND_CRASH = "crash";
+    public static final String KIND_LAUNCH = "launch";
 
     private static final String PREFIX = "crash-";
     private static final String SUFFIX = ".txt";
@@ -50,16 +52,23 @@ public final class GuestCrashStore {
         public final String processName;
         public final String packageName;
         public final String threadName;
+        public final String kind;
         public final String text;
 
         Entry(File file, long timeMs, String processName, String packageName,
-              String threadName, String text) {
+              String threadName, String kind, String text) {
             this.file = file;
             this.timeMs = timeMs;
             this.processName = processName;
             this.packageName = packageName;
             this.threadName = threadName;
+            this.kind = kind;
             this.text = text;
+        }
+
+        /** True when the engine could not start the guest instead of the guest crashing. */
+        public boolean isLaunchFailure() {
+            return KIND_LAUNCH.equals(kind);
         }
 
         /** First line of the exception (or cause) below the header separator, bounded. */
@@ -152,6 +161,7 @@ public final class GuestCrashStore {
         sb.append("Guest package: ").append(cleanValue(packageName)).append('\n');
         sb.append("Process: ").append(cleanValue(processName)).append('\n');
         sb.append("Thread: ").append(cleanValue(threadName)).append('\n');
+        sb.append("Kind: ").append(KIND_CRASH).append('\n');
         if (extraLines != null) {
             for (String line : extraLines) {
                 if (line == null) {
@@ -181,6 +191,86 @@ public final class GuestCrashStore {
             trace = String.valueOf(error);
         }
         sb.append(trace);
+        return truncate(sb.toString(), MAX_REPORT_CHARS);
+    }
+
+    /**
+     * Records an engine-side launch failure (for example, the guest could not be resolved or
+     * started). Stored alongside crash reports so the vault can offer one copyable diagnostics
+     * report even when no Java stack trace was produced. Never throws.
+     */
+    public static File writeLaunchFailure(File filesDir, String processName, String packageName,
+                                          String[] extraLines, String summary, String details) {
+        return writeLaunchFailureAt(filesDir, System.currentTimeMillis(), processName, packageName,
+                extraLines, summary, details);
+    }
+
+    /** Same as {@link #writeLaunchFailure}, with an explicit timestamp (used by tests). */
+    public static File writeLaunchFailureAt(File filesDir, long timeMs, String processName,
+                                            String packageName, String[] extraLines,
+                                            String summary, String details) {
+        if (filesDir == null || (summary == null && details == null)) {
+            return null;
+        }
+        File target = null;
+        try {
+            File dir = directory(filesDir);
+            if (dir == null) {
+                return null;
+            }
+            if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) {
+                return null;
+            }
+            target = File.createTempFile(PREFIX + timeMs + "-", SUFFIX, dir);
+            String report = formatLaunchFailure(timeMs, processName, packageName, extraLines,
+                    summary, details);
+            writeText(target, report);
+            prune(dir);
+            return target;
+        } catch (Throwable ignored) {
+            if (target != null) {
+                try {
+                    //noinspection ResultOfMethodCallIgnored
+                    target.delete();
+                } catch (Throwable ignored2) {
+                }
+            }
+            return null;
+        }
+    }
+
+    /** Formats an engine-side launch failure. Pure function, bounded to {@link #MAX_REPORT_CHARS}. */
+    public static String formatLaunchFailure(long timeMs, String processName, String packageName,
+                                             String[] extraLines, String summary, String details) {
+        StringBuilder sb = new StringBuilder(1024);
+        sb.append("Time: ").append(timeMs).append('\n');
+        sb.append("When: ").append(formatUtc(timeMs)).append('\n');
+        sb.append("Guest package: ").append(cleanValue(packageName)).append('\n');
+        sb.append("Process: ").append(cleanValue(processName)).append('\n');
+        sb.append("Thread: engine\n");
+        sb.append("Kind: ").append(KIND_LAUNCH).append('\n');
+        if (extraLines != null) {
+            for (String line : extraLines) {
+                if (line == null) {
+                    continue;
+                }
+                String cleaned = cleanLine(line);
+                if (!cleaned.isEmpty()) {
+                    sb.append(cleaned).append('\n');
+                }
+            }
+        }
+        sb.append(SEPARATOR).append('\n');
+        String cleanSummary = summary == null ? "" : summary.trim();
+        String cleanDetails = details == null ? "" : details.trim();
+        if (!cleanSummary.isEmpty()) {
+            sb.append(cleanSummary);
+        } else {
+            sb.append("The virtual space could not start this cloned app");
+        }
+        if (!cleanDetails.isEmpty() && !cleanDetails.equals(cleanSummary)) {
+            sb.append("\n\n").append(cleanDetails);
+        }
         return truncate(sb.toString(), MAX_REPORT_CHARS);
     }
 
@@ -286,6 +376,7 @@ public final class GuestCrashStore {
             String process = "";
             String pkg = "";
             String thread = "";
+            String kind = KIND_CRASH;
             int headerEnd = text.indexOf("\n" + SEPARATOR + "\n");
             int limit = headerEnd >= 0 ? headerEnd : Math.min(text.length(), 2048);
             String[] lines = text.substring(0, limit).split("\n");
@@ -307,6 +398,8 @@ public final class GuestCrashStore {
                     pkg = value;
                 } else if ("Thread".equals(key)) {
                     thread = value;
+                } else if ("Kind".equals(key)) {
+                    kind = KIND_LAUNCH.equals(value) ? KIND_LAUNCH : KIND_CRASH;
                 }
             }
             if (timeMs < 0) {
@@ -320,7 +413,7 @@ public final class GuestCrashStore {
                     timeMs = file.lastModified();
                 }
             }
-            return new Entry(file, timeMs, process, pkg, thread, text);
+            return new Entry(file, timeMs, process, pkg, thread, kind, text);
         } catch (Throwable ignored) {
             return null;
         }

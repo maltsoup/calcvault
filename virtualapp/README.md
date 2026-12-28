@@ -173,7 +173,33 @@ not included. Changes made for CalcVault:
       formatting, truncation, header sanitization/context, write/list ordering, retention pruning,
       package filtering/latest lookup and clear; `ClonedAppFailuresTest` (9 JVM tests) covers exit
       classification/descriptions, Java-vs-exit dedupe, launch-window matching, report formatting
-      and launch-record encoding/decoding. Full app suite: 65 JVM tests.
+      and launch-record encoding/decoding. Full app suite at v1.1.4: 65 JVM tests.
+
+11. **Clock task-reorder fix and launch-failure capture (v1.1.5)** —
+    - `server/am/ActivityStack.java`: when reusing an existing task, `moveTaskToFront` is skipped if
+      the reuse task is the source/front task, and any remaining call is wrapped in try/catch
+      (`SecurityException`/`Throwable`, logged via `VLog.w`) so Android 16's
+      `Permission Denial: moveTaskToFront() ... requires android.permission.REORDER_TASKS` no
+      longer crashes a guest app (reported from Clock's options menu). The host manifest adds the
+      normal install-time `android.permission.REORDER_TASKS`.
+    - `GuestCrashStore` gains `writeLaunchFailure` / `writeLaunchFailureAt` /
+      `formatLaunchFailure` and a `Kind:` header (`crash` or `launch`); `Entry.kind` /
+      `Entry.isLaunchFailure()` let the host store engine-side launch errors alongside Java crash
+      reports in the same bounded `guest-crashes` store. Misspelled/missing `Kind:` headers default
+      to `crash`. Existing 48K/8-file bounds and 48K report cap still apply.
+    - `ClonedAppDiagnostics.recordLaunchFailure` writes a `Kind: launch` report with host process,
+      host version, Android API/release, device, guest label, recorded launch time and the
+      engine error message (called from `VirtualSpaceController.launch` for immediate and late
+      launch errors). Exit-reason collection now includes the `:x` engine process (labelled
+      “engine process”), uses 32 history entries and a shared `isFailureExitReason(reason, status)`
+      classifier covering fatal signals (except SIGKILL 9 / SIGTERM 15), `EXCESSIVE_RESOURCE_USAGE`,
+      `DEPENDENCY_DIED`, `UNKNOWN`, `OTHER` and non-zero `EXIT_SELF`; normal user/package/freezer
+      stops and low-memory kills remain excluded. The host UI polls `latestUnseen` every 2s while
+      unlocked and on resume instead of once per unlock.
+    - No JNI changes. Tests: `GuestCrashStoreTest` (9 JVM tests, +2 launch-failure round-trip and
+      formatting/bounds), `ClonedAppFailuresTest` (9 JVM tests, updated exit classification),
+      new `LauncherModelTest` (8 JVM tests) for launcher pages/rows/filter/prefs. Full app suite:
+      75 JVM tests.
 
 ## Thread-safety / behaviour notes
 

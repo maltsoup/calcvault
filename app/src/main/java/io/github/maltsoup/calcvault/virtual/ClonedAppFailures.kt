@@ -12,6 +12,7 @@ enum class ClonedFailureKind(val label: String) {
     NATIVE_CRASH("Native crash"),
     ANR("Not responding (ANR)"),
     EXIT("Process stopped"),
+    LAUNCH("Launch failed"),
 }
 
 /**
@@ -90,12 +91,29 @@ fun exitReasonLabel(reason: Int): String = when (reason) {
     else -> "Unknown ($reason)"
 }
 
-/** True for exit reasons that mean the cloned app failed rather than being closed normally. */
-fun isFailureExitReason(reason: Int): Boolean = when (reason) {
+/**
+ * True for exit reasons that mean the cloned app failed rather than being closed normally.
+ *
+ * Besides managed/native crashes, ANRs and initialization failures, modern Android can report an
+ * abnormal native/React-Native style shutdown as SIGNALED, OTHER, UNKNOWN, DEPENDENCY_DIED or
+ * EXCESSIVE_RESOURCE_USAGE. Apps that use their own crash handler sometimes call exit(1), so a
+ * non-zero EXIT_SELF is also treated as a failure.
+ *
+ * Normal user/package/freezer stops are excluded, as are SIGKILL/SIGTERM signals and low-memory
+ * kills: Android uses those for ordinary cached-process cleanup and task swipes, which would
+ * otherwise raise false "cloned app stopped" notices long after the user closed a working app.
+ */
+fun isFailureExitReason(reason: Int, status: Int = 0): Boolean = when (reason) {
     EXIT_REASON_CRASH,
     EXIT_REASON_CRASH_NATIVE,
     EXIT_REASON_ANR,
-    EXIT_REASON_INITIALIZATION_FAILURE -> true
+    EXIT_REASON_INITIALIZATION_FAILURE,
+    EXIT_REASON_EXCESSIVE_RESOURCE_USAGE,
+    EXIT_REASON_DEPENDENCY_DIED,
+    EXIT_REASON_UNKNOWN,
+    EXIT_REASON_OTHER -> true
+    EXIT_REASON_SIGNALED -> status != 0 && status != 9 && status != 15
+    EXIT_REASON_EXIT_SELF -> status != 0
     else -> false
 }
 
@@ -112,6 +130,13 @@ fun describeExit(reason: Int, status: Int): String = when (reason) {
     EXIT_REASON_CRASH_NATIVE -> if (status != 0) "Native crash (signal $status)" else "Native crash"
     EXIT_REASON_ANR -> "Application not responding (ANR)"
     EXIT_REASON_INITIALIZATION_FAILURE -> "Process could not initialize"
+    EXIT_REASON_SIGNALED -> if (status != 0) "Killed by signal $status" else "Killed by signal"
+    EXIT_REASON_LOW_MEMORY -> "Stopped by low memory"
+    EXIT_REASON_EXIT_SELF -> if (status != 0) "Exited with code $status" else "Exited itself"
+    EXIT_REASON_DEPENDENCY_DIED -> "A dependency process died"
+    EXIT_REASON_EXCESSIVE_RESOURCE_USAGE -> "Stopped for excessive resource usage"
+    EXIT_REASON_OTHER -> "Stopped by the system (other reason)"
+    EXIT_REASON_UNKNOWN -> "Stopped by the system (unknown reason)"
     else -> exitReasonLabel(reason)
 }
 

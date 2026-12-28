@@ -22,13 +22,15 @@ and the **experimental virtual space** for cloned apps.
 
 ## Launcher-style Home and external launcher picker
 
-- **No network access of its own.** The Home screen added in v1.1.4 (Material-color wallpaper
-  gradient, clock/date, vault count badges, cloned-app grid, dock for Images/Videos/Files/Settings)
-  reads local state only. The clock is computed from the device time and never leaves the app.
+- **No network access of its own.** The launcher-style Home screen (rebuilt in v1.1.5 with
+  Material-color wallpaper, clock/date widget, swipeable workspace pages, dock for
+  Images/Videos/Files/Settings, and an All Apps drawer with search) reads local state only. The
+  clock is computed from the device time and never leaves the app.
 - **Local Home state stays on device.** The preferred external launcher package name, theme choice,
-  cloned-app last-launch record (`filesDir/cloned-app-last-launch.txt`) and the diagnostics
-  dismissed marker (`cloned_app_diagnostics` preferences) are kept in app-private storage, outside
-  the encrypted vault and not encrypted by the PIN.
+  cloned-app last-launch record (`filesDir/cloned-app-last-launch.txt`), the diagnostics dismissed
+  marker (`cloned_app_diagnostics` preferences) and the vault launcher's hidden-from-Home cloned
+  package names (`vault_launcher` preferences, key `hidden_home_packages`) are kept in app-private
+  storage, outside the encrypted vault and not encrypted by the PIN.
 - **Installed launchers stay on device.** To populate the Launcher card in **Settings**, CalcVault
   asks Android for apps that declare a `HOME` activity (a `<queries>` entry for `MAIN`/`HOME`).
   Launcher labels and icons come from the phone's PackageManager; nothing is uploaded.
@@ -41,24 +43,34 @@ and the **experimental virtual space** for cloned apps.
   no data with that link and makes no network request itself. CalcVault does not bundle Lawnchair
   or copy any launcher, calculator or reference-app assets or code.
 
-## Cloned-app diagnostics (local only, v1.1.4)
+## Cloned-app diagnostics (local only, updated in v1.1.5)
 
 - **What is recorded.** When a cloned app's stub process throws an uncaught Java exception, the
-  engine writes a bounded text report (at most 48K characters; newest 8 files kept, in CalcVault's
-  private `filesDir/guest-crashes/` directory) before the process exits. It contains the timestamp,
-  guest package name, guest process/thread name, host stub process name, device
-  manufacturer/model, Android API/ABI, host CalcVault version, guest target SDK,
-  base/split/native-library paths and the Java stack trace.
+  engine writes a bounded text report (at most 48K characters; newest 8 files kept, including
+  launch-failure reports, in CalcVault's private `filesDir/guest-crashes/` directory) before the
+  process exits. It contains the timestamp, kind (`crash` or `launch`), guest package name, guest
+  process/thread name, host stub process name, device manufacturer/model, Android API/ABI, host
+  CalcVault version, guest target SDK, base/split/native-library paths and the Java stack trace.
+  Since v1.1.5 engine-side launch failures (for example the virtual space could not start an app)
+  are stored in the same directory as `Kind: launch` reports with the host process, host version,
+  Android/device line, guest label, recorded launch time when available, summary and error text.
 - **Android exit reasons (API 30+).** On Android 11 and newer CalcVault also asks Android for the
-  historical exit reasons of its own stub processes (`:p0`, `:p1`, …, excluding the `:x` engine
-  process) — Java crashes, native crashes (with signal/status and a tombstone if the system kept
-  one), ANRs and initialization failures. Where Android provides an ANR or native tombstone trace,
-  CalcVault reads at most 24KB of it; otherwise only the exit reason, status and description are
-  shown. Android 10 and older have no exit-reason history.
+  historical exit reasons of its own `:` processes, including guest stub processes (`:p0`, `:p1`, …)
+  and the `:x` engine process (labelled “engine process”). Since v1.1.5 the failure reasons kept
+  are Java crash, native crash (with signal/status and a tombstone if the system kept one), ANR,
+  initialization failure, excessive resource usage, dependency died, unknown/other, fatal signals
+  other than SIGKILL (9) and SIGTERM (15), and non-zero `EXIT_SELF` exit codes. Normal
+  user/package/freezer stops and low-memory kills are excluded. Where Android provides an ANR or
+  native tombstone trace, CalcVault reads at most 24KB of it; otherwise only the exit reason,
+  status and description are shown. Android 10 and older have no exit-reason history.
+- **When it is checked.** Since v1.1.5 the vault polls local diagnostics every 2 seconds while
+  unlocked and on resume, and **Settings → Cloned-app diagnostics** refreshes every 3 seconds
+  (showing up to 8 entries). All parsing, file reads and Android exit-reason queries stay on the
+  device; nothing is sent over the network.
 - **Last-launch attribution.** The time, package name and label of the last cloned app you opened
-  are stored locally so a later failure can be attributed to that app. Java reports carry their own
-  package name; system exit reasons are only matched approximately (within 5 seconds before to
-  24 hours after the last launch).
+  are stored locally so a later failure can be attributed to that app. Java and launch reports
+  carry their own package name; system exit reasons are only matched approximately (within
+  5 seconds before to 24 hours after the last launch).
 - **Nothing is uploaded.** There is no crash-reporting SDK and no automatic transmission. Reports
   stay in CalcVault's private app storage until you tap **Clear** in **Settings → Cloned-app
   diagnostics** (which deletes the report files and the dismissed marker) or clear app data /
@@ -67,8 +79,8 @@ and the **experimental virtual space** for cloned apps.
   somewhere yourself. Reports may contain sensitive details such as app package names, file paths,
   memory addresses or exception messages — review before sharing.
 - **Dismissal marker.** The highest report timestamp you have dismissed or copied is stored as
-  `seen_until_ms` in app-private SharedPreferences so the same failure dialog is not shown on
-  every unlock.
+  `seen_until_ms` in app-private SharedPreferences so the same failure dialog is not shown
+  repeatedly.
 
 ## Virtual space (optional, Cloned Apps manager)
 
@@ -76,11 +88,13 @@ and the **experimental virtual space** for cloned apps.
   downloaded files, login state) are kept in CalcVault's private app storage so other apps cannot
   normally read them, but they are not covered by the encrypted vault.
 - **The app declares network and system permissions for cloned apps.** The manifest requests
-  `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `WAKE_LOCK`, `FOREGROUND_SERVICE` and
-  `FOREGROUND_SERVICE_DATA_SYNC`, plus AndroidX's signature-level
-  `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. Cloned apps run under CalcVault's UID and inherit
-  these permissions, so apps you clone can access the network (including plain HTTP) and hold wake
-  locks. CalcVault itself does not use the network; there is no per-app network blocking.
+  `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `WAKE_LOCK`, `FOREGROUND_SERVICE`,
+  `FOREGROUND_SERVICE_DATA_SYNC` and (since v1.1.5) the normal install-time `REORDER_TASKS`
+  permission, plus AndroidX's signature-level `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`. Cloned
+  apps run under CalcVault's UID and inherit these permissions, so apps you clone can access the
+  network (including plain HTTP) and hold wake locks; `REORDER_TASKS` lets the engine bring an
+  existing cloned-app task to the front (Android 16 rejects `moveTaskToFront` without it).
+  CalcVault itself does not use the network; there is no per-app network blocking.
 - **Manifest flags.** `android:usesCleartextTraffic="true"` lets cloned apps use plain HTTP;
   `android:largeHeap="true"` (v1.1.4) lets cloned apps that request a large heap use the larger
   host heap ceiling on Android. Neither grants any additional permission.

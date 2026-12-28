@@ -162,6 +162,9 @@ class VirtualSpaceController(
     private suspend fun finishInstall(result: VirtualInstallResult, installedVerb: String) {
         when (result) {
             is VirtualInstallResult.Success -> {
+                withContext(Dispatchers.IO) {
+                    LauncherPrefs.resetHiddenPackage(context, result.packageName)
+                }
                 try {
                     reload()
                 } catch (e: CancellationException) {
@@ -195,6 +198,9 @@ class VirtualSpaceController(
                     false
                 }
                 if (ok) {
+                    withContext(Dispatchers.IO) {
+                        LauncherPrefs.resetHiddenPackage(context, app.packageName)
+                    }
                     try {
                         reload()
                     } catch (e: CancellationException) {
@@ -221,9 +227,29 @@ class VirtualSpaceController(
                     ClonedAppDiagnostics.recordLaunch(context, app.packageName, app.label)
                 }
                 val error = VirtualSpace.launchApp(app.packageName) { lateError ->
-                    notify(lateError)
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            ClonedAppDiagnostics.recordLaunchFailure(
+                                context,
+                                app.packageName,
+                                app.label,
+                                lateError,
+                            )
+                        }
+                        notify(lateError)
+                    }
                 }
-                if (error != null) notify(error)
+                if (error != null) {
+                    withContext(Dispatchers.IO) {
+                        ClonedAppDiagnostics.recordLaunchFailure(
+                            context,
+                            app.packageName,
+                            app.label,
+                            error,
+                        )
+                    }
+                    notify(error)
+                }
             } finally {
                 launchingPackage = null
             }

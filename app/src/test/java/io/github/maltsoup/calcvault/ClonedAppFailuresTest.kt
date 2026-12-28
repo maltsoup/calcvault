@@ -52,12 +52,24 @@ class ClonedAppFailuresTest {
         assertEquals("Package updated", exitReasonLabel(16))
         assertEquals("Unknown (99)", exitReasonLabel(99))
 
-        for (reason in listOf(4, 5, 6, 7)) {
+        for (reason in listOf(0, 4, 5, 6, 7, 9, 12, 13)) {
             assertTrue("reason $reason should be a failure", isFailureExitReason(reason))
         }
-        for (reason in listOf(0, 1, 2, 3, 8, 9, 10, 11, 12, 13, 14, 15, 16)) {
+        // Fatal signals (for example SIGSEGV/SIGABRT) are failures; SIGKILL and SIGTERM are
+        // ordinary external/cached-process cleanup and must not raise notices.
+        assertTrue(isFailureExitReason(2, 6))
+        assertTrue(isFailureExitReason(2, 11))
+        assertFalse(isFailureExitReason(2, 0))
+        assertFalse(isFailureExitReason(2, 9))
+        assertFalse(isFailureExitReason(2, 15))
+        // Low-memory kills and normal system/user stops are not shown as crashes.
+        for (reason in listOf(3, 8, 10, 11, 14, 15, 16, 99)) {
             assertFalse("reason $reason should not be a failure", isFailureExitReason(reason))
         }
+        // EXIT_SELF with status 0 is a normal shutdown; non-zero exit codes are failures.
+        assertFalse(isFailureExitReason(1, 0))
+        assertTrue(isFailureExitReason(1, 1))
+        assertTrue(isFailureExitReason(1, 137))
 
         assertEquals(ClonedFailureKind.JAVA_CRASH, failureKindForExit(4))
         assertEquals(ClonedFailureKind.NATIVE_CRASH, failureKindForExit(5))
@@ -71,7 +83,13 @@ class ClonedAppFailuresTest {
         assertEquals("Native crash", describeExit(5, 0))
         assertEquals("Application not responding (ANR)", describeExit(6, 0))
         assertEquals("Process could not initialize", describeExit(7, 0))
-        assertEquals("Killed by signal", describeExit(2, 9))
+        assertEquals("Killed by signal 9", describeExit(2, 9))
+        assertEquals("Stopped by low memory", describeExit(3, 0))
+        assertEquals("Exited with code 1", describeExit(1, 1))
+        assertEquals("Exited itself", describeExit(1, 0))
+        assertEquals("Stopped by the system (other reason)", describeExit(13, 0))
+        assertEquals("Stopped by the system (unknown reason)", describeExit(0, 0))
+        assertEquals("Launch failed", ClonedFailureKind.LAUNCH.label)
     }
 
     @Test

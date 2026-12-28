@@ -134,6 +134,73 @@ class GuestCrashStoreTest {
     }
 
     @Test
+    fun launchFailureRoundTripsAndIsDistinctFromCrash() {
+        val file = GuestCrashStore.writeLaunchFailureAt(
+            filesDir,
+            1_700_000_500_000L,
+            "io.github.maltsoup.calcvault:launcher",
+            "com.discord",
+            arrayOf("Host process: io.github.maltsoup.calcvault", "Host version: 1.1.5 (8)"),
+            "The cloned app could not be started",
+            "The virtual space could not start this app",
+        )
+        assertNotNull(file)
+        assertTrue(file!!.isFile)
+        val entries = GuestCrashStore.list(filesDir)
+        assertEquals(1, entries.size)
+        val entry = entries[0]
+        assertTrue(entry.isLaunchFailure)
+        assertEquals(1_700_000_500_000L, entry.timeMs)
+        assertEquals("com.discord", entry.packageName)
+        assertEquals("The cloned app could not be started", entry.headline())
+        assertTrue(entry.text.contains("Kind: launch"))
+        assertTrue(entry.text.contains("Host process: io.github.maltsoup.calcvault"))
+        assertTrue(entry.tracePart().contains("The virtual space could not start this app"))
+
+        val crash = GuestCrashStore.writeAt(
+            filesDir,
+            1_700_000_600_000L,
+            "io.github.maltsoup.calcvault:p0",
+            "com.discord",
+            "main",
+            null,
+            RuntimeException("crash"),
+        )
+        assertNotNull(crash)
+        val crashEntry = GuestCrashStore.list(filesDir).first { it.packageName == "com.discord" && it.timeMs == 1_700_000_600_000L }
+        assertFalse(crashEntry.isLaunchFailure)
+        assertTrue(crashEntry.text.contains("Kind: crash"))
+    }
+
+    @Test
+    fun launchFailureFormattingIsBoundedAndHandlesMissingDetails() {
+        val text = GuestCrashStore.formatLaunchFailure(
+            77L,
+            "proc",
+            "pkg\nvalue",
+            null,
+            null,
+            null,
+        )
+        assertTrue(text.contains("Kind: launch"))
+        assertTrue(text.contains("Guest package: pkg value"))
+        assertTrue(text.endsWith("The virtual space could not start this cloned app"))
+
+        val summaryOnly = GuestCrashStore.formatLaunchFailure(
+            78L, "proc", "pkg", emptyArray(), "No launchable screen found", "No launchable screen found",
+        )
+        assertEquals(1, summaryOnly.split("No launchable screen found").size - 1)
+        assertNull(GuestCrashStore.writeLaunchFailureAt(filesDir, 1L, "p", "pkg", null, null, null))
+        assertNull(GuestCrashStore.writeLaunchFailureAt(null, 1L, "p", "pkg", null, "s", "d"))
+
+        val huge = GuestCrashStore.formatLaunchFailure(
+            79L, "proc", "pkg", null, "summary", "d".repeat(200_000),
+        )
+        assertTrue(huge.length <= GuestCrashStore.MAX_REPORT_CHARS)
+        assertTrue(huge.endsWith("… [truncated]"))
+    }
+
+    @Test
     fun missingInputsAreHandledSafely() {
         assertNull(GuestCrashStore.writeAt(null, 1L, "p", "pkg", "t", null, RuntimeException()))
         assertNull(GuestCrashStore.writeAt(filesDir, 1L, "p", "pkg", "t", null, null))

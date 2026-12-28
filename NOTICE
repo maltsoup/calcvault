@@ -36,9 +36,11 @@ NetworkSecurityConfigProvider refresh for bound guest apps, step-level
 launch diagnostics and task-id/affinity null guards, hardened guest
 application binding, split-APK metadata validation/normalization,
 read-only staged cloned-APK storage for Android 14+ writable-dex
-enforcement, and a local uncaught-exception crash report store for
-cloned apps (`GuestCrashStore` and VClientImpl hooks)). Native
-sources are in virtualapp/src/main/jni and can be rebuilt with
+enforcement, a local uncaught-exception crash report store for
+cloned apps (`GuestCrashStore` and VClientImpl hooks), launch-failure
+reports, and a guarded/skipped task reorder for Android 16's
+`REORDER_TASKS` requirement). Native sources are in
+virtualapp/src/main/jni and can be rebuilt with
 scripts/build-virtualapp-native.sh.
 
 CalcVault does not bundle Lawnchair or any other home launcher. The Home

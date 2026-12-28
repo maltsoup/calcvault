@@ -12,6 +12,9 @@
         - WAKE_LOCK: lets cloned apps use wake locks through the engine.
         - FOREGROUND_SERVICE + FOREGROUND_SERVICE_DATA_SYNC: the engine keeps its :x service in
           the foreground (declared as type "dataSync" in the engine manifest).
+        - REORDER_TASKS: a normal install-time permission that lets the engine bring an existing
+          virtual task to the front when a cloned app reopens its own task. Android 16 rejects
+          moveTaskToFront without it (Clock's options menu hit this).
         No dangerous runtime permissions (camera, microphone, location, contacts, storage, ...)
         are requested, so cloned apps asking for those receive "denied".
     -->
@@ -21,6 +24,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.REORDER_TASKS" />
 
     <!-- Lets the app see launchable apps and installed home launchers (for example Lawnchair)
          on Android 11+. -->

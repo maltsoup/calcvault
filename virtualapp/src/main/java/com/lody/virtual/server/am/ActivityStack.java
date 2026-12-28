@@ -410,8 +410,26 @@ import static android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP;
             startActivityInNewTaskLocked(userId, intent, info, options);
         } else {
             boolean delivered = false;
-            mAM.moveTaskToFront(reuseTask.taskId, 0);
-            boolean startTaskToFront = !clearTask && !clearTop && ComponentUtils.isSameIntent(intent, reuseTask.taskRoot);
+            // Only bring the task to the front when it is not the task we are starting from.
+            // Calling moveTaskToFront on the current task is unnecessary, and Android 16
+            // rejects it with a SecurityException unless the host holds REORDER_TASKS.
+            // Keep the call guarded anyway so a denied task reorder cannot crash the guest
+            // app; if it is denied we fall through to starting the activity on the task.
+            boolean taskIsFront = sourceTask == reuseTask;
+            if (!taskIsFront) {
+                try {
+                    mAM.moveTaskToFront(reuseTask.taskId, 0);
+                    taskIsFront = true;
+                } catch (SecurityException e) {
+                    VLog.w(TAG, "moveTaskToFront denied for task " + reuseTask.taskId
+                            + "; continuing without reordering", e);
+                } catch (Throwable e) {
+                    VLog.w(TAG, "moveTaskToFront failed for task " + reuseTask.taskId
+                            + "; continuing without reordering", e);
+                }
+            }
+            boolean startTaskToFront = taskIsFront && !clearTask && !clearTop
+                    && ComponentUtils.isSameIntent(intent, reuseTask.taskRoot);
 
             if (clearTarget.deliverIntent || singleTop) {
                 taskMarked = markTaskByClearTarget(reuseTask, clearTarget, intent.getComponent());

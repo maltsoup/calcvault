@@ -63,6 +63,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -84,13 +85,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.maltsoup.calcvault.vault.VaultItem
 import io.github.maltsoup.calcvault.vault.VaultItemType
 import io.github.maltsoup.calcvault.vault.VaultRepository
 import io.github.maltsoup.calcvault.virtual.ClonedAppDiagnostics
 import io.github.maltsoup.calcvault.virtual.ClonedAppFailure
+import io.github.maltsoup.calcvault.virtual.ClonedFailureKind
 import io.github.maltsoup.calcvault.virtual.buildFailureReport
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -131,10 +137,38 @@ fun VaultScreen(
         if (onHome) repository.lock() else onHome = true
     }
 
-    // A cloned app that crashed while the vault was locked is reported the next time the vault
-    // is unlocked. The notice is dismissed once the user has seen or copied it.
+    // A cloned app that crashed while the vault was locked is reported when the vault unlocks.
+    // Poll while unlocked too: when a cloned app dies before leaving Calculator (or while the
+    // user stays on Home) no unlock happens, and the old one-shot check missed the report.
+    // The notice is dismissed once the user has seen or copied it.
     LaunchedEffect(Unit) {
-        crashNotice = ClonedAppDiagnostics.latestUnseen(context)
+        while (true) {
+            val notice = withContext(Dispatchers.IO) {
+                ClonedAppDiagnostics.latestUnseen(context)
+            }
+            if (crashNotice == null && notice != null) {
+                crashNotice = notice
+            }
+            delay(2_000L)
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && crashNotice == null) {
+                scope.launch {
+                    val notice = withContext(Dispatchers.IO) {
+                        ClonedAppDiagnostics.latestUnseen(context)
+                    }
+                    if (crashNotice == null && notice != null) {
+                        crashNotice = notice
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     fun notify(text: String) {
@@ -422,6 +456,11 @@ fun VaultScreen(
     crashNotice?.let { failure ->
         ClonedCrashDialog(
             failure = failure,
+            title = if (failure.kind == ClonedFailureKind.LAUNCH) {
+                "Cloned app didn't open"
+            } else {
+                "Cloned app stopped"
+            },
             onDismiss = {
                 ClonedAppDiagnostics.markSeen(context, failure.timeMs)
                 crashNotice = null

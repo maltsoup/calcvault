@@ -86,8 +86,10 @@ fun LauncherSection(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = "Choose a launcher installed on this phone to open from your home page. " +
-                        "Lawnchair and other launchers are separate apps; CalcVault does not include them.",
+                    text = "Choose a launcher installed on this phone to open from here. " +
+                        "Lawnchair and other launchers are separate apps; CalcVault does not include them. " +
+                        "The vault's own launcher-style Home (pages, dock, All Apps and search) is built in " +
+                        "and stays inside Calculator.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),

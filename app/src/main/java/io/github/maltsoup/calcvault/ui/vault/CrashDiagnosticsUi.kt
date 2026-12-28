@@ -47,6 +47,7 @@ import io.github.maltsoup.calcvault.virtual.ClonedAppFailure
 import io.github.maltsoup.calcvault.virtual.buildFailureReport
 import io.github.maltsoup.calcvault.virtual.formatFailureTime
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -76,6 +77,14 @@ fun ClonedCrashDialog(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                val details = failure.details.trim()
+                val body = if (
+                    failure.headline.isBlank() || details.startsWith(failure.headline.trim())
+                ) {
+                    details
+                } else {
+                    failure.headline + "\n\n" + details
+                }
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -84,7 +93,7 @@ fun ClonedCrashDialog(
                         .heightIn(max = 240.dp),
                 ) {
                     Text(
-                        text = failure.headline + "\n\n" + failure.details.trim(),
+                        text = body,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = FontFamily.Monospace,
                         ),
@@ -129,8 +138,11 @@ fun ClonedAppDiagnosticsSection(onNotify: (String) -> Unit) {
     var refresh by remember { mutableStateOf(0) }
 
     LaunchedEffect(refresh) {
-        failures = withContext(Dispatchers.IO) {
-            ClonedAppDiagnostics.collect(context, sinceMs = 0L, maxEntries = 5)
+        while (true) {
+            failures = withContext(Dispatchers.IO) {
+                ClonedAppDiagnostics.collect(context, sinceMs = 0L, maxEntries = 8)
+            }
+            delay(3_000L)
         }
     }
 
@@ -148,9 +160,9 @@ fun ClonedAppDiagnosticsSection(onNotify: (String) -> Unit) {
         ) {
             Column(modifier = Modifier.padding(vertical = 8.dp)) {
                 Text(
-                    text = "When a cloned app crashes or is stopped by Android, CalcVault keeps a " +
-                        "short report on this device so you can see what happened. Reports are " +
-                        "never uploaded.",
+                    text = "When a cloned app crashes, exits abnormally, fails to launch or is " +
+                        "stopped by Android, CalcVault keeps a short report on this device so " +
+                        "you can see what happened. Reports are never uploaded.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),

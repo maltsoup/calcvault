@@ -47,16 +47,19 @@ Out of scope / known limitations (documented in the README):
   should be reported upstream and are accepted here on a best-effort basis. Reports about cloned
   apps refusing to run, crashing or lacking hardware permissions are expected limitations of this
   beta, not vault security issues.
-- **Local diagnostics can contain sensitive text.** Stack traces, ANR traces or native tombstones
-  may include app package names, file paths, memory addresses or exception messages. They stay in
-  app-private storage and are never uploaded by CalcVault; if you paste a copied report into a
-  public issue, review and redact it first. On Android 10 and older only engine-captured Java
-  uncaught-exception reports exist; on Android 11+ exit reasons come from the platform's
-  `getHistoricalProcessExitReasons` API for CalcVault's own stub processes.
+- **Local diagnostics can contain sensitive text.** Stack traces, launch-failure messages, ANR
+  traces or native tombstones may include app package names, file paths, memory addresses or
+  exception messages. They stay in app-private storage and are never uploaded by CalcVault; if you
+  paste a copied report into a public issue, review and redact it first. On Android 10 and older
+  only engine-captured Java uncaught-exception and launch-failure reports exist; on Android 11+
+  exit reasons come from the platform's `getHistoricalProcessExitReasons` API for CalcVault's own
+  stub processes and `:x` engine process.
 - Manifest permissions `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `WAKE_LOCK`,
-  `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_DATA_SYNC` are deliberately declared for cloned
-  apps; network use by cloned apps is expected behaviour. `usesCleartextTraffic="true"` and
-  `largeHeap="true"` are manifest flags, not permissions.
+  `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` and (since v1.1.5) the normal install-time
+  `REORDER_TASKS` are deliberately declared for cloned apps; network use by cloned apps is expected
+  behaviour. `REORDER_TASKS` only allows task reordering (bringing an existing cloned-app task to
+  the front); the engine also skips or safely catches reorder failures. `usesCleartextTraffic="true"`
+  and `largeHeap="true"` are manifest flags, not permissions.
 
 ## Release verification
 

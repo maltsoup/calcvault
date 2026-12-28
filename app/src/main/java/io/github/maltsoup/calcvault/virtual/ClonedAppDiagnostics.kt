@@ -28,10 +28,9 @@ object ClonedAppDiagnostics {
     private const val LAUNCH_FILE = "cloned-app-last-launch.txt"
     private const val PREFS = "cloned_app_diagnostics"
     private const val KEY_SEEN_UNTIL = "seen_until_ms"
-    private const val MAX_EXIT_REASONS = 24
+    private const val MAX_EXIT_REASONS = 32
     private const val MAX_TRACE_BYTES = 24 * 1024
     private const val MAX_TRACE_CHARS = 24 * 1024
-    private const val ENGINE_PROCESS_SUFFIX = ":x"
 
     /** Remembers which cloned app was launched, so failures can be attributed after unlocking. */
     fun recordLaunch(context: Context, packageName: String, label: String) {
@@ -100,8 +99,51 @@ object ClonedAppDiagnostics {
         val launch = lastLaunch(context) ?: return null
         val seen = seenUntilMs(context)
         val since = (launch.launchedAtMs - 5_000L).coerceAtLeast(0L)
-        val failures = collect(context, sinceMs = since, maxEntries = 5)
+        val failures = collect(context, sinceMs = since, maxEntries = 8)
         return latestUnseenFailure(failures, since, seen)
+    }
+
+    /**
+     * Records an engine-side launch failure in the same local report store used for guest
+     * crashes. This makes errors such as "could not open" copyable even when no guest stack
+     * trace exists. Best effort only.
+     */
+    fun recordLaunchFailure(
+        context: Context,
+        packageName: String,
+        label: String,
+        message: String,
+    ) {
+        try {
+            val ctx = context.applicationContext
+            val launch = lastLaunch(ctx)
+            val extra = ArrayList<String>()
+            extra += "Host process: " + ctx.packageName
+            extra += "Host version: " + hostVersion(ctx)
+            extra += "Android: API " + Build.VERSION.SDK_INT + " (" + Build.VERSION.RELEASE + ")"
+            extra += "Device: " + Build.MANUFACTURER + " " + Build.MODEL
+            extra += "Guest label: " + label.ifBlank { packageName }
+            if (launch != null && launch.packageName == packageName) {
+                extra += "Recorded launch: " + launch.launchedAtMs
+            }
+            GuestCrashStore.writeLaunchFailure(
+                ctx.filesDir,
+                ctx.packageName + ":launcher",
+                packageName,
+                extra.toTypedArray(),
+                "The cloned app could not be started",
+                message.trim().ifEmpty { "No further details were reported by the engine." },
+            )
+        } catch (_: Throwable) {
+            // Best effort only.
+        }
+    }
+
+    private fun hostVersion(context: Context): String = try {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        "${info.versionName} (${info.versionCode})"
+    } catch (_: Throwable) {
+        "unknown"
     }
 
     /** Deletes locally stored cloned-app crash reports and resets the dismissed marker. */
@@ -143,7 +185,7 @@ object ClonedAppDiagnostics {
             val recordedPackage = entry.packageName.takeIf { it.isNotBlank() }
             val launchMatches = launch != null && matchesClonedLaunch(entry.timeMs, launch)
             val guestPackage = recordedPackage ?: if (launchMatches) launch?.packageName else null
-            val guestLabel = if (launchMatches && launch != null && launch.packageName == guestPackage) {
+            val guestLabel = if (launchMatches && launch.packageName == guestPackage) {
                 launch.label
             } else {
                 null
@@ -154,7 +196,8 @@ object ClonedAppDiagnostics {
                 ?: entry.processName.orEmpty()
             javaFailures += ClonedAppFailure(
                 timeMs = entry.timeMs,
-                kind = ClonedFailureKind.JAVA_CRASH,
+                kind = if (entry.isLaunchFailure) ClonedFailureKind.LAUNCH
+                else ClonedFailureKind.JAVA_CRASH,
                 processName = processName,
                 guestPackage = guestPackage,
                 guestLabel = guestLabel,
@@ -191,16 +234,17 @@ object ClonedAppDiagnostics {
         }
 
         val stubPrefix = context.packageName + ":"
-        val engineProcess = context.packageName + ENGINE_PROCESS_SUFFIX
         val result = ArrayList<ClonedAppFailure>()
         for (info in reasons) {
             val processName = info.processName ?: continue
-            if (!processName.startsWith(stubPrefix) || processName == engineProcess) continue
-            if (!isFailureExitReason(info.reason)) continue
+            // Include the `:x` engine process as well as guest stub processes (:p0...): an
+            // engine crash can take a cloned app down and must not disappear from diagnostics.
+            if (!processName.startsWith(stubPrefix)) continue
+            val status = info.status
+            if (!isFailureExitReason(info.reason, status)) continue
             val timeMs = info.timestamp
             if (timeMs < sinceMs) continue
 
-            val status = info.status
             val kind = failureKindForExit(info.reason)
             val description = info.description?.trim().orEmpty().replace('\n', ' ')
             val headline = buildString {
@@ -211,8 +255,11 @@ object ClonedAppDiagnostics {
             }
             val launchMatches = launch != null && matchesClonedLaunch(timeMs, launch)
             val trace = readTrace(info)
+            val isEngineProcess = processName == context.packageName + ":x"
             val details = buildString {
-                append("Process: ").append(processName).append('\n')
+                append("Process: ").append(processName)
+                if (isEngineProcess) append(" (engine process)")
+                append('\n')
                 append("Exit reason: ").append(exitReasonLabel(info.reason))
                     .append(" (").append(info.reason).append(")\n")
                 append("Status: ").append(status).append('\n')
