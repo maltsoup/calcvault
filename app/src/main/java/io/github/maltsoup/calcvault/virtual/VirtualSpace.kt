@@ -1,14 +1,17 @@
 package io.github.maltsoup.calcvault.virtual
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.os.Build
 import android.util.Log
 import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
@@ -20,10 +23,13 @@ import com.lody.virtual.remote.InstalledAppInfo
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -45,10 +51,47 @@ sealed interface VirtualInstallResult {
     data class Failure(val message: String) : VirtualInstallResult
 }
 
+/** State of the official Lawnchair launcher bundled as the vault Home inside the virtual space. */
+data class BundledHomeStatus(
+    val installed: Boolean,
+    val installedVersionCode: Long?,
+    val installedVersionName: String?,
+    val bundledVersionCode: Long = VirtualSpace.BUNDLED_HOME_VERSION_CODE,
+    val bundledVersionName: String = VirtualSpace.BUNDLED_HOME_VERSION_NAME,
+    val bundledSha256: String = VirtualSpace.BUNDLED_HOME_SHA256,
+) {
+    val isCurrent: Boolean
+        get() = installed && installedVersionCode == bundledVersionCode
+}
+
+sealed interface BundledHomeResult {
+    data object Ready : BundledHomeResult
+    data class Failure(val message: String) : BundledHomeResult
+}
+
 object VirtualSpace {
     private const val TAG = "CalcVault"
     private const val IMPORT_DIR = "virtual_import"
     const val ENGINE_UNAVAILABLE = "The virtual space engine is not available on this device"
+
+    /**
+     * Official Lawnchair v15.0.0-beta3.0 release APK bundled unchanged under
+     * assets/lawnchair-v15.apk (Apache-2.0, see assets/LICENSE.txt and assets/NOTICE.txt).
+     * It is installed into the virtual space as the guest Home and never listed as a
+     * user-clonable app.
+     */
+    const val BUNDLED_HOME_PACKAGE = "app.lawnchair"
+    const val BUNDLED_HOME_ACTIVITY = "app.lawnchair.LawnchairLauncher"
+    const val BUNDLED_HOME_LABEL = "Lawnchair"
+    const val BUNDLED_HOME_ASSET = "lawnchair-v15.apk"
+    const val BUNDLED_HOME_VERSION_NAME = "15.Beta 3"
+    const val BUNDLED_HOME_VERSION_CODE = 1500020300L
+    const val BUNDLED_HOME_SHA256 = "d4200d0985169fd79ba1bd225d653f2a2fe7b50aa07cb0d05ca64c7623f86059"
+    private const val BUNDLED_HOME_DIR = "lawnchair"
+    private const val BUNDLED_HOME_APK = "lawnchair-v15.apk"
+    private const val BUNDLED_HOME_SIZE = 17_314_003L
+
+    private val bundledHomeMutex = Mutex()
 
     @Volatile
     var engineStarted: Boolean = false
@@ -69,6 +112,7 @@ object VirtualSpace {
             val result = ArrayList<VaultApp>()
             for (info in core.getInstalledApps(0)) {
                 if (info == null) continue
+                if (info.packageName == BUNDLED_HOME_PACKAGE) continue
                 if (!core.isPackageLaunchable(info.packageName)) continue
                 result += VaultApp(info.packageName, labelOf(ctx, info))
             }
@@ -121,7 +165,7 @@ object VirtualSpace {
             for (ri in resolved) {
                 val ai = ri.activityInfo?.applicationInfo ?: continue
                 val pkg = ai.packageName
-                if (pkg == ctx.packageName) continue
+                if (pkg == ctx.packageName || pkg == BUNDLED_HOME_PACKAGE) continue
                 if (seen.containsKey(pkg)) continue
                 val label = try {
                     ri.loadLabel(pm).toString().takeIf { it.isNotBlank() }
@@ -151,6 +195,11 @@ object VirtualSpace {
         withContext(Dispatchers.IO) {
             if (!engineStarted) {
                 return@withContext VirtualInstallResult.Failure(ENGINE_UNAVAILABLE)
+            }
+            if (packageName == BUNDLED_HOME_PACKAGE) {
+                return@withContext VirtualInstallResult.Failure(
+                    "Lawnchair is managed as CalcVault's bundled vault Home and can't be cloned from the phone"
+                )
             }
             val ctx = appContext(context)
             val pm = ctx.packageManager
@@ -268,6 +317,16 @@ object VirtualSpace {
                 if (apk.length() <= 0L) {
                     return@withContext VirtualInstallResult.Failure("The selected file is empty")
                 }
+                val archive = try {
+                    ctx.packageManager.getPackageArchiveInfo(apk.absolutePath, 0)
+                } catch (t: Throwable) {
+                    null
+                }
+                if (archive?.packageName == BUNDLED_HOME_PACKAGE) {
+                    return@withContext VirtualInstallResult.Failure(
+                        "Lawnchair is managed as CalcVault's bundled vault Home and can't be replaced here"
+                    )
+                }
                 val res = VirtualCore.get().installPackage(apk.absolutePath, InstallStrategy.UPDATE_IF_EXIST)
                 if (res != null && res.isSuccess) {
                     val pkg = res.packageName ?: ""
@@ -293,6 +352,7 @@ object VirtualSpace {
 
     suspend fun uninstall(packageName: String): Boolean = withContext(Dispatchers.IO) {
         if (!engineStarted) return@withContext false
+        if (packageName == BUNDLED_HOME_PACKAGE) return@withContext false
         try {
             iconCache.remove("v:$packageName")
             VirtualCore.get().uninstallPackage(packageName)
@@ -343,7 +403,6 @@ object VirtualSpace {
      * succeeded (or is still in progress), or a short message explaining why it failed.
      * A failure reported after the wait is handed to [onLateFailure].
      */
-    @OptIn(ExperimentalCoroutinesApi::class)
     suspend fun launchApp(
         packageName: String,
         onLateFailure: (String) -> Unit = {},
@@ -351,7 +410,40 @@ object VirtualSpace {
         if (!engineStarted) return ENGINE_UNAVAILABLE
         val intent = launchIntent(packageName)
             ?: return "No launchable screen found for this app"
+        return launchIntentWithCallback(intent, onLateFailure)
+    }
 
+    /**
+     * Explicit MAIN/HOME intent for the bundled Lawnchair launcher. Lawnchair declares no
+     * CATEGORY_LAUNCHER activity, so the generic launch-intent lookup cannot find it.
+     */
+    private suspend fun bundledHomeIntent(): Intent? = withContext(Dispatchers.IO) {
+        if (!engineStarted) return@withContext null
+        try {
+            val intent = Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_HOME)
+                .setComponent(ComponentName(BUNDLED_HOME_PACKAGE, BUNDLED_HOME_ACTIVITY))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            if (VirtualCore.get().resolveActivityInfo(intent, 0) == null) null else intent
+        } catch (t: Throwable) {
+            Log.w(TAG, "Could not resolve bundled Lawnchair", t)
+            null
+        }
+    }
+
+    /** Launches the bundled guest Lawnchair with the same failure callbacks as cloned apps. */
+    suspend fun launchBundledHome(onLateFailure: (String) -> Unit = {}): String? {
+        if (!engineStarted) return ENGINE_UNAVAILABLE
+        val intent = bundledHomeIntent()
+            ?: return "Bundled Lawnchair is not installed in the virtual space"
+        return launchIntentWithCallback(intent, onLateFailure)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun launchIntentWithCallback(
+        intent: Intent,
+        onLateFailure: (String) -> Unit,
+    ): String? {
         val signal = CompletableDeferred<LaunchSignal>()
         val lateNotified = AtomicBoolean(false)
         fun deliver(value: LaunchSignal) {
@@ -371,13 +463,13 @@ object VirtualSpace {
             }
 
             override fun onOpenFailed(packageName: String?, userId: Int) {
-                deliver(LaunchSignal.Failed("The cloned app could not open"))
+                deliver(LaunchSignal.Failed("The app could not open"))
             }
 
             override fun onOpenFailedWithReason(packageName: String?, userId: Int, reason: String?) {
                 deliver(
                     LaunchSignal.Failed(
-                        reason?.takeIf { it.isNotBlank() } ?: "The cloned app could not open"
+                        reason?.takeIf { it.isNotBlank() } ?: "The app could not open"
                     )
                 )
             }
@@ -401,6 +493,163 @@ object VirtualSpace {
             LaunchSignal.Opened, LaunchSignal.TimedOut -> null
             is LaunchSignal.Failed -> outcome.message
         }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // Bundled guest Lawnchair
+    // ---------------------------------------------------------------------------------------------
+
+    suspend fun bundledHomeStatus(): BundledHomeStatus = withContext(Dispatchers.IO) {
+        if (!engineStarted) {
+            return@withContext BundledHomeStatus(
+                installed = false,
+                installedVersionCode = null,
+                installedVersionName = null,
+            )
+        }
+        try {
+            val pkg = VirtualCore.get()
+                .getInstalledAppInfo(BUNDLED_HOME_PACKAGE, 0)
+                ?.getPackageInfo(0)
+            if (pkg == null) {
+                BundledHomeStatus(
+                    installed = false,
+                    installedVersionCode = null,
+                    installedVersionName = null,
+                )
+            } else {
+                BundledHomeStatus(
+                    installed = true,
+                    installedVersionCode = versionCodeOf(pkg),
+                    installedVersionName = pkg.versionName,
+                )
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "Could not read bundled Lawnchair status", t)
+            BundledHomeStatus(
+                installed = false,
+                installedVersionCode = null,
+                installedVersionName = null,
+            )
+        }
+    }
+
+    /**
+     * Ensures the official Lawnchair APK bundled in assets is verified and installed in the
+     * virtual space at the expected version. The asset is copied to private storage, its
+     * SHA-256 is checked, and the install is serialized so concurrent callers cannot interleave.
+     */
+    suspend fun ensureBundledHome(context: Context): BundledHomeResult = withContext(Dispatchers.IO) {
+        bundledHomeMutex.withLock {
+            if (!engineStarted) return@withLock BundledHomeResult.Failure(ENGINE_UNAVAILABLE)
+            val ctx = appContext(context)
+            try {
+                val core = VirtualCore.get()
+                val installedPkg = core.getInstalledAppInfo(BUNDLED_HOME_PACKAGE, 0)
+                    ?.getPackageInfo(0)
+                if (installedPkg != null && versionCodeOf(installedPkg) == BUNDLED_HOME_VERSION_CODE) {
+                    return@withLock BundledHomeResult.Ready
+                }
+
+                val installDir = File(ctx.filesDir, BUNDLED_HOME_DIR)
+                val apk = File(installDir, BUNDLED_HOME_APK)
+                if (!hasExpectedDigest(apk)) {
+                    if (!installDir.exists() && !installDir.mkdirs()) {
+                        return@withLock BundledHomeResult.Failure(
+                            "Could not prepare the bundled Lawnchair install folder"
+                        )
+                    }
+                    val tmp = File(installDir, "$BUNDLED_HOME_APK.tmp")
+                    if (tmp.exists()) tmp.delete()
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    ctx.assets.open(BUNDLED_HOME_ASSET).use { input ->
+                        FileOutputStream(tmp).use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read <= 0) break
+                                digest.update(buffer, 0, read)
+                                output.write(buffer, 0, read)
+                            }
+                        }
+                    }
+                    val actual = digest.digest().toHex()
+                    if (actual != BUNDLED_HOME_SHA256) {
+                        tmp.delete()
+                        Log.e(TAG, "Bundled Lawnchair SHA-256 mismatch: $actual")
+                        return@withLock BundledHomeResult.Failure(
+                            "Bundled Lawnchair failed its integrity check"
+                        )
+                    }
+                    if (apk.exists()) apk.delete()
+                    if (!tmp.renameTo(apk)) {
+                        tmp.delete()
+                        return@withLock BundledHomeResult.Failure(
+                            "Could not save the bundled Lawnchair launcher"
+                        )
+                    }
+                }
+
+                val res = core.installPackage(apk.absolutePath, InstallStrategy.UPDATE_IF_EXIST)
+                if (res == null || !res.isSuccess) {
+                    return@withLock BundledHomeResult.Failure(
+                        res?.error?.takeIf { it.isNotBlank() }
+                            ?: "Could not install the bundled Lawnchair launcher"
+                    )
+                }
+                iconCache.remove("v:$BUNDLED_HOME_PACKAGE")
+                val check = core.getInstalledAppInfo(BUNDLED_HOME_PACKAGE, 0)
+                    ?.getPackageInfo(0)
+                if (check == null || versionCodeOf(check) != BUNDLED_HOME_VERSION_CODE) {
+                    return@withLock BundledHomeResult.Failure(
+                        "Bundled Lawnchair was installed but its version could not be verified"
+                    )
+                }
+                BundledHomeResult.Ready
+            } catch (t: Throwable) {
+                Log.w(TAG, "Could not prepare bundled Lawnchair", t)
+                BundledHomeResult.Failure(
+                    t.message?.takeIf { it.isNotBlank() } ?: "Could not prepare bundled Lawnchair"
+                )
+            }
+        }
+    }
+
+    private fun versionCodeOf(info: PackageInfo): Long =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode.toLong()
+        }
+
+    private fun hasExpectedDigest(file: File): Boolean {
+        if (!file.isFile || file.length() != BUNDLED_HOME_SIZE) return false
+        return try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            digest.digest().toHex() == BUNDLED_HOME_SHA256
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
+    private fun ByteArray.toHex(): String {
+        val chars = "0123456789abcdef"
+        val out = StringBuilder(size * 2)
+        for (b in this) {
+            val v = b.toInt() and 0xFF
+            out.append(chars[v ushr 4])
+            out.append(chars[v and 0x0F])
+        }
+        return out.toString()
     }
 
     private const val LAUNCH_CALLBACK_WAIT_MS = 12_000L

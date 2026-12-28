@@ -238,6 +238,35 @@ not included. Changes made for CalcVault:
     - No new permission, manifest or JNI change. App tests remain 78 JVM tests across 10 classes.
       Not yet verified on a device by the maintainer.
 
+14. **Bundled Lawnchair guest support (v1.1.9)** —
+    - `client/hook/base/DefaultMethodProxy.java` (new): type-aware fallback `MethodProxy` (void →
+      null, primitive zeros, arrays, `ParceledListSlice`, mutable `List`/`Map`/`Set`, `Object`
+      identity methods) used only when no explicit method-name proxy exists.
+    - `client/hook/base/MethodInvocationStub.java`: optional fallback proxy consulted on
+      `mInternalMethodProxies` misses, plus null/empty-safe argument logging.
+    - `mirror/android/content/pm/ILauncherApps.java`: `Stub.asInterface` marked
+      `@MethodParams({IBinder.class})` so `BinderInvocationProxy` can replace the service.
+    - `client/hook/proxies/pm/LauncherAppsStub.java`: rewritten. Exposes cloned guest apps
+      (excluding `app.lawnchair` and the host package) plus host synthetic vault shortcuts
+      discovered from the host manifest's `VAULT_TARGET` meta-data; never exposes normal phone
+      apps. Returns the AOSP version-specific client types (`ParceledListSlice<ResolveInfo>` on
+      API 26–30, `ParceledListSlice<LauncherActivityInfoInternal>` / `LauncherActivityInfoInternal`
+      on API 31+, reflective constructors for `LauncherActivityInfoInternal`,
+      `IncrementalStatesInfo` and `LauncherUserInfo`), and launches host shortcut components
+      through the host context while guest components go through `VActivityManager`.
+      A `DefaultMethodProxy` fallback prevents unknown AIDL methods from reaching the host.
+    - `client/hook/proxies/user/UserManagerStub.java`: rewritten to virtualize a single primary
+      system user (id 0) and its profiles/serials/restrictions/properties/listener no-ops with a
+      reflective 5-arg `UserInfo` constructor and `DefaultMethodProxy` fallback.
+    - `client/hook/proxies/appwidget/AppWidgetManagerStub.java`: rewritten to return empty
+      `ParceledListSlice`/Bundle/id arrays and false/void defaults for widgets with a
+      `DefaultMethodProxy` fallback.
+    - No JNI change. App-side: bundled asset verified by SHA-256, installed and launched as guest
+      Home; six non-exported vault shortcut trampolines added; manifest gains normal install-time
+      permissions only. App tests for v1.1.9 include `ManifestPermissionsTest` and
+      `BundledLauncherTest` (details in the release notes). Runtime behavior of these hidden-API
+      stubs and of the bundled Lawnchair guest has not been verified on a device.
+
 ## Thread-safety / behaviour notes
 
 - The app calls `VirtualCore.get().startup()` in `attachBaseContext` before any activity or service

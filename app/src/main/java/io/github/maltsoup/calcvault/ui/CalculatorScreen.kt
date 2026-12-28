@@ -78,7 +78,7 @@ import kotlin.math.ceil
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CalculatorScreen(repo: VaultRepository) {
+fun CalculatorScreen(repo: VaultRepository, resetToken: Int = 0) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -90,6 +90,17 @@ fun CalculatorScreen(repo: VaultRepository) {
     var showHistory by rememberSaveable { mutableStateOf(false) }
     var history by remember { mutableStateOf(repo.loadHistory()) }
     var showSetup by rememberSaveable { mutableStateOf(!repo.hasPin()) }
+    var handledResetToken by rememberSaveable { mutableStateOf(resetToken) }
+
+    // A new reset token (for example the "Calculator" vault shortcut) clears any previous
+    // expression; rotation keeps the same token and keeps the input intact.
+    LaunchedEffect(resetToken) {
+        if (handledResetToken != resetToken) {
+            handledResetToken = resetToken
+            expression = ""
+            justEvaluated = false
+        }
+    }
 
     val degrees = repo.angleDegrees
 

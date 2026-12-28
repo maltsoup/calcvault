@@ -40,14 +40,16 @@ Out of scope / known limitations (documented in the README):
 - Flash storage does not guarantee physical erasure of deleted ciphertext.
 - The JVM does not provide formal memory-erasure guarantees; zeroization is best-effort.
 - Physical coercion or PIN reuse across services.
-- **Virtual space (experimental):** cloned-app data, launcher Home preferences and local
-  cloned-app diagnostics (crash/exit reports, last-launch record, dismissed marker) are *not*
-  encrypted by the vault PIN, and the
-  VirtualApp engine is not a hardened security boundary against malicious apps. Bugs in the
+- **Virtual space (experimental):** cloned-app data, the bundled Lawnchair APK copy and its
+  virtual-space data, and local cloned-app diagnostics (crash/exit reports, last-launch record,
+  dismissed marker) are *not* encrypted by the vault PIN, and the VirtualApp engine is not a
+  hardened security boundary against malicious apps. The guest Lawnchair launcher runs inside that
+  virtual space under CalcVault's UID, and its experimental `LauncherApps`/`UserManager`/
+  `AppWidgetManager` stubs and hidden-API reflection are unverified on hardware. Bugs in the
   third-party engine (hidden-API bypass, component/file-path remapping, foreground service, etc.)
   should be reported upstream and are accepted here on a best-effort basis. Reports about cloned
-  apps refusing to run, crashing or lacking hardware permissions are expected limitations of this
-  beta, not vault security issues.
+  apps or the guest launcher refusing to run, crashing, appearing in recents, or lacking hardware
+  or undeclared permissions are expected limitations of this beta, not vault security issues.
 - **Local diagnostics can contain sensitive text.** Stack traces, launch-failure messages, ANR
   traces or native tombstones may include app package names, file paths, memory addresses or
   exception messages. They stay in app-private storage and are never uploaded by CalcVault; if you
@@ -57,10 +59,30 @@ Out of scope / known limitations (documented in the README):
   stub processes and `:x` engine process.
 - Manifest permissions `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `WAKE_LOCK`,
   `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC` and (since v1.1.5) the normal install-time
-  `REORDER_TASKS` are deliberately declared for cloned apps; network use by cloned apps is expected
-  behaviour. `REORDER_TASKS` only allows task reordering (bringing an existing cloned-app task to
-  the front); the engine also skips or safely catches reorder failures. `usesCleartextTraffic="true"`
-  and `largeHeap="true"` are manifest flags, not permissions.
+  `REORDER_TASKS` are deliberately declared for cloned apps; network use by cloned apps and the
+  guest Lawnchair is expected behaviour. `REORDER_TASKS` only allows task reordering (bringing an
+  existing cloned-app task to the front); the engine also skips or safely catches reorder
+  failures. Since v1.1.9 the manifest also declares the normal install-time permissions needed so
+  system services called through CalcVault's UID do not throw `SecurityException` inside cloned
+  apps or the guest launcher (for example `VIBRATE`, `MODIFY_AUDIO_SETTINGS`,
+  `CHANGE_NETWORK_STATE`/`CHANGE_WIFI_STATE`/`CHANGE_WIFI_MULTICAST_STATE`,
+  `ACCESS_NOTIFICATION_POLICY`, `DISABLE_KEYGUARD`, `READ_BASIC_PHONE_STATE`, `MANAGE_OWN_CALLS`,
+  wallpaper/sync/alarm/biometric normal permissions, and `BLUETOOTH`/`BLUETOOTH_ADMIN` capped at
+  Android 11). These require no runtime prompt and do not grant access to camera, microphone,
+  location, contacts, calendar, phone, SMS, media/storage, notifications, all-packages visibility,
+  overlay, external-storage management, system settings or exact alarms;
+  `ManifestPermissionsTest` enforces that dangerous runtime/special permissions stay
+  undeclared. `usesCleartextTraffic="true"` and `largeHeap="true"` are manifest flags, not
+  permissions.
+- **Bundled Lawnchair guest (since v1.1.9):** the official unmodified Lawnchair v15.0.0-beta3.0
+  APK (Apache-2.0) is verified by size/SHA-256 before being copied into CalcVault's private
+  storage and installed as a virtual-space guest. The six synthetic vault shortcuts are
+  `exported="false"`, `noHistory=true`, `excludeFromRecents=true` trampoline activities with no
+  intent filters; they are reachable only through the engine's guest `LauncherApps` stub and hand
+  off to `singleTop` `MainActivity` with a target extra that is stripped immediately. Vault access
+  still requires the PIN because the vault locks whenever the guest launcher is in the foreground.
+  Recents/task visibility of the guest launcher and cloned apps is a known limitation; they are
+  not covered by the host vault's `FLAG_SECURE`.
 - **Connectivity UID rewrite (since v1.1.6):** for `getNetworkInfoForUid`,
   `getActiveNetworkForUid` and `getActiveNetworkInfoForUid`, the engine replaces a guest app's
   virtual UID argument with CalcVault's real host UID so Android 16's ConnectivityService accepts

@@ -5,18 +5,15 @@ plus an **experimental virtual space** for cloning and running other Android app
 
 CalcVault is an original, open-source Android app written in Kotlin with Jetpack Compose and Material 3.
 It is designed to look and feel like a modern calculator app; type your PIN and press `=` to open the
-private space behind it. Unlocking lands on a built-in **Home** launcher modeled on
-Lawnchair/Launcher3: an original launcher drawn in Compose over a full-screen gradient wallpaper,
-with a 4×4 workspace for cloned app icons, a transparent icon-only five-slot dock (**Images**,
-**Settings**, **Manage Apps**, **Videos**, **Files**), a page indicator when there are multiple
-pages, and a translucent **All Apps** drawer with a pill search field opened by swiping up anywhere
-on Home. Long-press empty Home for wallpapers, Home settings and locking the vault; long-press any
-icon for launcher options (open, add/remove cloned apps from Home, app info). A picker for external
-home launchers already installed on your phone (such as Lawnchair, if you have installed it) lives
-in Settings. No Lawnchair, AOSP Launcher3 or reference-app code, resources or icons are bundled.
-Vault contents stay on your device and are encrypted at rest. There are no accounts, no ads, no
-analytics and no tracking; cloned-app crash and launch-failure reports are kept locally on the
-device and are never uploaded.
+private space behind it. Unlocking opens a vault **Home** that runs the official
+[Lawnchair](https://github.com/LawnchairLauncher/lawnchair) launcher (v15.0.0-beta3.0, bundled
+unmodified, Apache-2.0) as a guest app in CalcVault's virtual space. The guest launcher exposes the
+cloned apps plus six synthetic vault shortcuts — **Images**, **Videos**, **Files**, **Manage Apps**,
+**Settings** and **Calculator** — which return to CalcVault and ask for the PIN before routing.
+CalcVault itself is an original app; no Google Calculator, AOSP Launcher3 or reference-app code,
+resources or icons are copied. Vault contents stay on your device and are encrypted at rest. There
+are no accounts, no ads, no analytics and no tracking; cloned-app crash and launch-failure reports
+are kept locally on the device and are never uploaded.
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/maltsoup/calcvault)](https://github.com/maltsoup/calcvault/releases/latest)
@@ -39,62 +36,44 @@ device and are never uploaded.
 - Adaptive launcher icon with a monochrome layer for themed icons; the launcher label is `Calculator`.
 
 ### Vault (unlocked by PIN + `=`)
-- **Home launcher** (default landing screen, rebuilt in v1.1.8 in Lawnchair/Launcher3 style): an
-  original launcher drawn in Compose from Material colors, layout and icons. A full-screen dynamic
-  wallpaper gradient with soft radial glows backs:
-  - **4×4 workspace pages** — four columns by four rows (16 cloned app icons per page), no clock
-    or search widget, icons spread across the full grid. All built-in vault destinations live in
-    the dock, so the workspace starts clean; with no cloned apps a quiet caption replaces the
-    grid, and with no virtual-space engine a caption explains that it could not start. Later
-    pages appear automatically with 16 cloned apps each and a page indicator above the dock.
-  - **Transparent five-icon dock** — **Images**, **Settings**, **Manage Apps**, **Videos**,
-    **Files**, with dock labels hidden like Lawnchair's hotseat. Manage Apps fills the middle slot
-    and sits with Images/Settings on the left and Videos/Files on the right, mirroring the
-    reference launcher's five-slot positions (Gallery, Settings, center, Record, Camera slot,
-    since CalcVault has no Camera app). No dock pill background, count badges or up-arrow handle.
-  - **All Apps drawer** — swipe up anywhere on Home (workspace or dock) to open a translucent scrim
-    over the wallpaper with a pill search field and a 4-column app grid listing every built-in
-    vault app (Images, Videos, Files, Manage Apps, Settings) first and then all cloned apps, with
-    case-insensitive search over app labels and package names. Pull down past the top of the grid
-    or press Back to close it.
-  - **Long-press Home options** — long-press empty workspace for a floating panel with
-    **Wallpapers** (four original Material You gradient wallpapers: Material You, Dawn, Mist,
-    Terra), **Home settings** (an **Add new cloned apps to Home** switch, default on, which only
-    affects new installs; a button to restore icons hidden from Home; and a shortcut to launcher
-    settings) and **Lock vault**.
-  - **Long-press icon menu** — Open, **Remove from Home** / **Add to Home** (cloned apps only; this
-    only hides/shows the Home shortcut, the app stays installed, remains in All Apps and Manage
-    Apps, and stays where it is on updates), and **App info**. The App info dialog explains that
-    only vault items are PIN-encrypted; cloned apps store their data unencrypted in CalcVault's
-    private storage and can be managed in Manage Apps.
-  - Home layout state is stored locally in app-private SharedPreferences (`vault_launcher`:
-    `hidden_home_packages`, `wallpaper_id`, `add_new_to_home`); no network access is involved.
-    Status and navigation bar icons are white over the wallpaper on Home and follow the app theme
-    on detail screens. Detail screens have a back arrow and lock button in the top bar (the bottom
-    navigation bar is gone); Back closes All Apps/overlays, Back on a detail screen returns to
-    Home, Back on Home locks the vault.
-  - **Honest scope** — the built-in Home is a Compose launcher-style screen inside CalcVault, not
-    an Android `HOME` activity. It does not yet implement drag-and-drop icon repositioning,
-    folders, app widgets, icon packs or notification dots, and it lists vault/cloned apps rather
-    than phone home-screen apps. No Google Calculator, AOSP Launcher3, Lawnchair or reference-app
-    assets or code are copied. The reference's proprietary built-in modules (Icon Disguise, How
-    to hide, Arrows Game, Browser, H5 game, ads/purchase/rate modules) and Camera/Gallery are not
+- **Bundled Lawnchair guest Home** (default landing screen since v1.1.9): CalcVault bundles the
+  official, unmodified Lawnchair v15.0.0-beta3.0 release APK (`app.lawnchair`, versionCode
+  `1500020300`, versionName `15.Beta 3`, SHA-256
+  `d4200d0985169fd79ba1bd225d653f2a2fe7b50aa07cb0d05ca64c7623f86059`) in its assets together with
+  Lawnchair's Apache-2.0 `LICENSE.txt`, `NOTICE.txt` and `SHA256SUMS.txt`. Opening Home verifies the
+  asset's size and SHA-256, installs it into the virtual space (skipping reinstalls when the bundled
+  version is already installed), and launches `app.lawnchair.LawnchairLauncher` as a guest `HOME`
+  activity. This is the real Lawnchair launcher binary, not a Compose recreation.
+  - **Vault shortcuts**: six private, invisible `exported="false"` trampoline activities expose
+    **Images**, **Videos**, **Files**, **Manage Apps**, **Settings** and **Calculator** to the guest
+    launcher as synthetic launcher entries. The guest LauncherApps stub advertises only cloned
+    apps and those six shortcuts — never the host's normal phone apps. Tapping a shortcut returns to
+    CalcVault (which locks as soon as Lawnchair leaves the foreground), asks for the PIN on the
+    calculator, and then opens the requested vault tab; **Calculator** clears the previous
+    expression after unlock.
+  - **Locking and tasks**: launching Lawnchair stops `MainActivity`, so the vault locks
+    immediately. The guest launcher and cloned apps run in their own Android tasks and may appear in
+    recents. Pressing Back from a vault tab returns to the vault Home screen, which launches
+    Lawnchair again; if Lawnchair fails to install or open, the Home screen stays visible with a
+    retry button and direct fallback buttons for every vault tab.
+  - **Honest scope**: Lawnchair runs as an experimental guest inside CalcVault's virtual space,
+    under CalcVault's UID and permissions. It is not installed on the phone and cannot replace the
+    phone's system Home. Features that need permissions CalcVault does not request (contacts,
+    usage access, widgets, notification badges, media/storage, Bluetooth runtime permissions,
+    package visibility beyond CalcVault's `<queries>`, etc.) may be denied or degrade; guest
+    providers, widgets, recents integration and native-library behavior remain unverified on
+    hardware. CalcVault's previous original Compose Home recreation and external-launcher picker
+    were removed in v1.1.9. The reference app's proprietary modules (Icon Disguise, How to hide,
+    Arrows Game, Browser, H5 game, ads/purchase/rate modules) and Camera/Gallery are not
     replicated; Manage Apps and Files stand in for them.
-- **Launcher picker** (in **Settings**): lists home launchers already installed on the phone
-  (detected through the `HOME` intent, for example Lawnchair when you install it separately). You
-  can pick a preferred launcher, open it with **Open**, or jump to Android's default-home screen
-  with **Default home settings**. If Lawnchair is not installed, an optional **Get Lawnchair**
-  button opens its GitHub releases page in your browser. CalcVault does not bundle or modify the
-  Lawnchair app. Opening another launcher leaves Calculator, so the vault locks automatically; the
-  chosen launcher package name is stored in app-private preferences.
 - **Images**: encrypted grid of thumbnails, zoomable full-screen viewer (pinch/double-tap).
 - **Videos**: encrypted grid with thumbnails and duration, in-app player.
 - **Files**: encrypted list; open documents in another app via a temporary FileProvider copy.
-- **Settings**: change PIN, lock now, theme mode, home launcher, storage statistics, cloned-app
-  diagnostics, app info.
-- **Locking**: Back from a detail screen returns to the Home screen; Back on Home, the lock button,
-  or leaving the app (except while a system picker or an external viewer is open) locks immediately
-  and wipes the key from memory.
+- **Settings**: change PIN, lock now, theme mode, bundled Lawnchair status/open card with a link to
+  Android's system Home settings, storage statistics, cloned-app diagnostics, app info.
+- **Locking**: Back from a detail screen returns to the Home screen (which launches the guest
+  Lawnchair); Back on Home, the lock button, or leaving the app (except while a system picker or an
+  external viewer is open) locks immediately and wipes the key from memory.
 
 ### Virtual space (experimental, Manage Apps)
 - **Clone apps from the phone** — lists launchable apps and copies the chosen app (base APK and
@@ -222,6 +201,24 @@ device and are never uploaded.
   CalcVault's UID, non-exported receivers still receive system and in-vault broadcasts. This also
   fixes the same crash class for every cloned app that dynamically registers custom-action
   receivers. No new permission or native change; not yet runtime-verified on a device.
+- **Bundled real Lawnchair Home and permission expansion (v1.1.9)** — the vault Home now runs the
+  official unmodified Lawnchair v15.0.0-beta3.0 APK as a virtual-space guest instead of a Compose
+  recreation. The engine gained a `LauncherApps` stub that exposes cloned apps plus six synthetic
+  vault shortcuts (host private trampolines backed by `MainActivity` targets), a virtualized primary
+  `UserManager` profile, and a hardened `AppWidgetManager`/fallback stub so hidden AIDL calls from
+  the guest launcher do not leak to the host service. The host manifest gained only additional
+  **normal install-time** permissions (for example `VIBRATE`, `MODIFY_AUDIO_SETTINGS`,
+  `CHANGE_NETWORK_STATE`, `CHANGE_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`,
+  `ACCESS_LOCATION_EXTRA_COMMANDS`, `ACCESS_NOTIFICATION_POLICY`, `DISABLE_KEYGUARD`,
+  `BROADCAST_STICKY`, `EXPAND_STATUS_BAR`, `GET_PACKAGE_SIZE`, `GET_TASKS`,
+  `KILL_BACKGROUND_PROCESSES`, `READ_BASIC_PHONE_STATE`, `MANAGE_OWN_CALLS`,
+  `READ_INSTALL_SESSIONS`, `REQUEST_DELETE_PACKAGES`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`,
+  `RUN_USER_INITIATED_JOBS`, `REQUEST_PASSWORD_COMPLEXITY`, `SET_WALLPAPER`,
+  `SET_WALLPAPER_HINTS`, sync settings, `SET_ALARM`, `USE_FINGERPRINT`/`USE_BIOMETRIC`, plus
+  Bluetooth/Bluetooth Admin capped at Android 11). No dangerous runtime permissions were added and
+  the permission-denial list in `ManifestPermissionsTest` still locks out camera, microphone,
+  location, contacts, storage, notifications, phone, SMS and similar runtime/special permissions.
+  Not runtime-verified on a device.
 
 **Virtual space reality check (read before relying on it):**
 - It is **experimental**. The upstream fork targets Android 5–14 and explicitly warns that it is
@@ -230,9 +227,11 @@ device and are never uploaded.
 - Cloned apps are **not encrypted by the vault PIN**, and the sandbox is **not a hardened security
   boundary**. Treat it as compatibility tooling, not as protection against a hostile app.
 - **No dangerous runtime permissions** (camera, microphone, location, contacts, storage, SMS…) are
-  requested, so cloned apps that need them receive “denied” and may fail or show errors. The app
-  also declares network permissions so cloned apps can access the internet; there is no per-app
-  network blocking.
+  requested, so cloned apps and the guest Lawnchair that need them receive “denied” and may fail or
+  show errors. The app does declare network permissions and an expanded set of **normal
+  install-time** permissions so system services called through CalcVault's UID accept cloned apps;
+  there is no per-app network blocking. Guest Launcher/UserManager/AppWidget responses are
+  best-effort stubs built against AOSP signatures and have not been verified on hardware.
 - Apps that rely on Google Play services / Play Integrity, signature checks, native anti-tamper,
   account managers, widgets, notification listeners or deep system integration often refuse to run
   or crash. Cleartext HTTP is permitted in the app so cloned apps that use plain HTTP keep working.
@@ -254,7 +253,8 @@ device and are never uploaded.
   Reports can include device model, Android API/ABI, host version/process, guest
   package/process/thread, split paths, and exception/launch/ANR/native traces — review before
   pasting them into a public issue.
-- **Manifest permissions** (needed only by the virtual space engine and apps cloned into it):
+- **Manifest permissions** (needed only by the virtual space engine, apps cloned into it, and the
+  guest Lawnchair Home):
   - `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE` — cloned apps run under CalcVault's
     UID and inherit its permissions, so network-using clones only work if the host declares these.
   - `WAKE_LOCK` — lets cloned apps hold wake locks through the engine.
@@ -264,25 +264,42 @@ device and are never uploaded.
     existing virtual task to the front when a cloned app reopens its own task (Android 16 rejects
     `moveTaskToFront` without it; this fixes Clock's options-menu crash). The engine also skips or
     safely catches reorder calls, so denying it would not crash a clone.
+  - v1.1.9 normal install-time permissions: `VIBRATE`, `MODIFY_AUDIO_SETTINGS`,
+    `CHANGE_NETWORK_STATE`, `CHANGE_WIFI_STATE`, `CHANGE_WIFI_MULTICAST_STATE`,
+    `ACCESS_LOCATION_EXTRA_COMMANDS` (extra-command API only, no location data),
+    `ACCESS_NOTIFICATION_POLICY`, `DISABLE_KEYGUARD`, `BROADCAST_STICKY`, `EXPAND_STATUS_BAR`,
+    `GET_PACKAGE_SIZE`, `GET_TASKS`, `KILL_BACKGROUND_PROCESSES`, `READ_BASIC_PHONE_STATE`,
+    `MANAGE_OWN_CALLS`, `READ_INSTALL_SESSIONS`, `REQUEST_DELETE_PACKAGES`,
+    `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, `RUN_USER_INITIATED_JOBS`,
+    `REQUEST_PASSWORD_COMPLEXITY`, `SET_WALLPAPER`, `SET_WALLPAPER_HINTS`, `READ_SYNC_SETTINGS`,
+    `WRITE_SYNC_SETTINGS`, `READ_SYNC_STATS`, `com.android.alarm.permission.SET_ALARM`,
+    `USE_FINGERPRINT`, `USE_BIOMETRIC`, plus `BLUETOOTH`/`BLUETOOTH_ADMIN` capped at
+    `maxSdkVersion="30"`. These require no runtime prompt and exist so system services checking
+    CalcVault's UID do not throw `SecurityException` inside cloned apps or the guest launcher.
   - AndroidX adds the signature-level `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`.
-  There are **no dangerous runtime permissions** and no runtime permission prompts.
+  There are **no dangerous runtime or special permissions** (camera, microphone, location,
+  contacts, calendar, phone, SMS, media/storage, `POST_NOTIFICATIONS`, `QUERY_ALL_PACKAGES`,
+  `SYSTEM_ALERT_WINDOW`, `MANAGE_EXTERNAL_STORAGE`, `WRITE_SETTINGS`, `SCHEDULE_EXACT_ALARM`,
+  Bluetooth runtime permissions, etc.) and no runtime permission prompts.
 - **Package visibility**: `<queries>` entries for `MAIN`/`LAUNCHER` and `MAIN`/`HOME` intents let
-  the Manage Apps manager list launchable apps and let the Settings launcher card list installed
-  home launchers; `QUERY_ALL_PACKAGES` is not requested. The launcher list, preferred launcher
-  package and vault Home layout (hidden-from-Home cloned package names, chosen wallpaper and the
-  Add-new-to-Home setting in `vault_launcher` preferences) stay on the device in app-private
-  SharedPreferences, outside the encrypted vault.
+  the Manage Apps manager list launchable phone apps; `QUERY_ALL_PACKAGES` is not requested. The
+  guest Lawnchair only sees cloned apps and the six synthetic vault shortcuts through the engine's
+  `LauncherApps` stub. The last-launch record and diagnostics dismissed marker stay in
+  app-private storage, outside the encrypted vault.
 - Backups and device transfer are disabled; vault data and cloned-app data never leave the app's
   private storage except as described below.
 - System photo picker and Storage Access Framework are used for adding/opening vault content and
   picking APK files, so storage permissions are never requested.
 - **What leaves the app:** files you explicitly open in another app (via a temporary read-only
   `FileProvider` URI), the APK file you choose to install into the virtual space, whatever cloned
-  apps themselves send over the network, the launcher or system Home settings screen you explicitly
-  open, and (only when you tap **Get Lawnchair**) the Lawnchair releases web page in your browser.
-  Cloned-app diagnostic reports leave CalcVault only if you copy them and paste them somewhere
-  yourself. The `<application>` element sets `android:largeHeap="true"` (a memory-limit flag, not a
-  permission) so cloned apps that request a large heap can use it.
+  apps or the guest Lawnchair themselves send over the network, and Android's system Home settings
+  screen if you open it from Settings. Cloned-app diagnostic reports leave CalcVault only if you
+  copy them and paste them somewhere yourself. The `<application>` element sets
+  `android:largeHeap="true"` (a memory-limit flag, not a permission, so cloned apps that request
+  a large heap can use the larger host ceiling) and `android:usesCleartextTraffic="true"` (so
+  cloned apps and the guest launcher can use plain HTTP). The bundled Lawnchair APK is copied
+  from app assets into CalcVault's private `filesDir/lawnchair/` and installed into the virtual
+  space; this happens entirely on-device with no network access.
 
 ---
 
@@ -305,42 +322,41 @@ this repository's Releases, verify the hash and signer.
 
 ## How to use
 
-1. **First launch** — create a 4–8 digit PIN (not starting with 0). It is entered twice. The vault
-   opens to launcher-style **Home** immediately after setup.
+1. **First launch** — create a 4–8 digit PIN (not starting with 0). It is entered twice.
+   CalcVault unlocks and the vault Home prepares and opens the bundled guest **Lawnchair**.
 2. **Later** — the app opens as a normal calculator. Type your PIN and press `=`. The vault opens
-   on the **Home** screen: a full-screen wallpaper with a transparent five-icon dock (**Images**,
-   **Settings**, **Manage Apps**, **Videos**, **Files** — dock labels are hidden), 4×4 pages for
-   cloned apps, and a page indicator above the dock when there is more than one page. Swipe left
-   or right on the workspace for more pages; swipe up anywhere on Home (workspace or dock) to open
-   the translucent All Apps drawer and search; pull down past the top of the grid or press Back to
-   close it.
-3. **Home options and icon options** — long-press empty Home for the floating options panel with
-   **Wallpapers**, **Home settings** (Add new cloned apps to Home, restore hidden icons, open
-   launcher settings) and **Lock vault**. Long-press any icon on Home or in All Apps for **Open**,
-   **Remove from Home** / **Add to Home** (cloned apps; this only hides/shows the shortcut) and
-   **App info**.
-4. **Locking** — press the lock button in a detail top bar, long-press empty Home and choose
-   **Lock vault**, press Back on Home (Back in a detail screen returns to Home first, and in All
-   Apps closes the drawer), or leave the app (including launching a cloned app or another
-   launcher). The next time Calculator is shown, it is locked.
+   the Home screen, which verifies/installs the bundled Lawnchair in the virtual space (first run
+   only copies the asset) and launches it. Lawnchair then shows its own Home screen with the cloned
+   apps and six vault shortcuts (**Images**, **Videos**, **Files**, **Manage Apps**, **Settings**
+   and **Calculator**). Tapping a shortcut brings Calculator back **locked**; enter your PIN and
+   press `=` to reach that vault screen. If Lawnchair fails to open, the Home screen remains with
+   a **Retry Lawnchair** button and fallback buttons for every vault tab.
+3. **Lawnchair Home** — use Lawnchair's own wallpaper, search, dock, folders and home-screen
+   options as you normally would. Only cloned apps and the six vault shortcuts are exposed to it.
+4. **Locking** — press the lock button in a detail top bar, press Back on a vault tab (returns to
+   the vault Home, which launches Lawnchair again), open Lawnchair, launch a cloned app, or leave
+   the app. The next time Calculator is shown, it is locked. Android's recents may still show the
+   guest launcher or cloned apps as separate tasks.
 5. **Wrong PIN** — after 5 wrong PINs the keypad refuses PIN attempts for 30 seconds (persisted
    across restarts). Other calculations still work.
-6. **Virtual space** — tap the **Manage Apps** icon in the middle of the dock (or in All Apps),
-   then tap an app from the phone list to clone it (or **Install APK** to pick an APK file). Tap
-   the cloned app on Home, in All Apps or in the Manage Apps manager to launch it. Use the trash
-   icon on a cloned app to remove its virtual copy and data.
+6. **Virtual space** — open the **Manage Apps** shortcut on Lawnchair Home (or the fallback
+   button on the vault Home), then tap an app from the phone list to clone it (or **Install APK**
+   to pick an APK file). Cloned apps then appear on the guest Lawnchair Home and in Manage Apps.
+   Tap a cloned app to launch it; use the trash icon in Manage Apps to remove its virtual copy and
+   data. The bundled `app.lawnchair` package cannot be cloned, overwritten or uninstalled from
+   Manage Apps.
 7. **Cloned-app diagnostics** — if a cloned app crashes, exits abnormally, fails to launch or is
    stopped by Android, CalcVault catches it while the vault is unlocked (it re-checks every
    2 seconds and on resume) and shows a **Cloned app stopped** or **Cloned app didn't open** dialog
    (Dismiss / Copy details). The same reports are under **Settings → Cloned-app diagnostics**
    (refreshed every 3 seconds), where you can inspect entries, **Copy reports**, or **Clear** them.
    Reports never leave the device unless you copy and share them.
-8. **Home launcher** — in **Settings**, the Home launcher card lists launchers installed on your
-   phone. Select one, tap **Open** to launch it, or tap **Default home settings** to choose your
-   phone's default home app. If Lawnchair is not installed, tap **Get Lawnchair** to open its
-   releases page in a browser; install it separately, then return to pick it here. CalcVault's
-   built-in Home is a Compose launcher modeled on Lawnchair/Launcher3 inside the vault, not an
-   Android system Home replacement.
+8. **Home launcher** — in **Settings**, the Home launcher card shows the bundled official
+   Lawnchair version (`15.Beta 3`), SHA-256 and virtual-space install state, with **Open
+   Lawnchair** (verifies/installs then launches the guest launcher) and **System Home settings**
+   (opens Android's Home settings for your phone's real launcher). CalcVault's vault Home is the
+   bundled Lawnchair running as a guest inside the virtual space, not an Android system Home
+   replacement for your phone.
 
 > **PIN rule on the calculator:** while the vault is locked, pressing `=` on a *bare 4–8 digit
 > number* is a PIN attempt. That is the unlock gesture, so a plain 4–8 digit number cannot be
@@ -385,15 +401,22 @@ PIN-wrapped blob ──RSA-2048 OAEP-SHA256 with Android Keystore key (non-expor
 - **No backups**: `allowBackup=false`, `fullBackupContent=false` and data-extraction rules exclude
   everything. Uninstalling or clearing app data permanently destroys the vault and virtual space.
 - **Exported components**: only `MainActivity` is exported without a permission (it is the
-  launcher entry). Engine stub activities (`ShortcutHandleActivity`, `ChooserActivity`,
-  `ResolverActivity`) are forced to `exported=false`, the engine's `LogcatService` is removed, and
-  only job services guarded by `BIND_JOB_SERVICE` plus AndroidX's `DUMP`-protected
-  `ProfileInstallReceiver` remain exported.
+  launcher entry; `launchMode=singleTop`, and vault targets arrive via an internal extra stripped
+  after reading). The six vault shortcut trampolines under `.shortcuts.*` are
+  `exported="false"`, `noHistory=true`, `excludeFromRecents=true` and use a transparent theme;
+  they have no intent filters and are advertised only through the engine's guest `LauncherApps`
+  stub. Engine stub activities (`ShortcutHandleActivity`, `ChooserActivity`, `ResolverActivity`)
+  are forced to `exported=false`, the engine's `LogcatService` is removed, and only job services
+  guarded by `BIND_JOB_SERVICE` plus AndroidX's `DUMP`-protected `ProfileInstallReceiver` remain
+  exported.
 - **Virtual space is outside the vault encryption boundary.** The PIN protects vault items in
-  Images/Videos/Files. Cloned-app APKs and their data are stored unencrypted in CalcVault's
-  private app storage (protected by normal Android app sandboxing, not by the vault PIN). The
-  engine runs cloned apps in the same Linux UID as CalcVault, and the virtual space should not be
-  treated as a secure sandbox for untrusted or malicious apps.
+  Images/Videos/Files. Cloned-app APKs and their data, the copied bundled Lawnchair APK
+  (`filesDir/lawnchair/lawnchair-v15.apk`) and the guest Lawnchair's virtual-space data are stored
+  unencrypted in CalcVault's private app storage (protected by normal Android app sandboxing, not
+  by the vault PIN). The engine runs cloned apps and the guest launcher in the same Linux UID as
+  CalcVault, and the virtual space should not be treated as a secure sandbox for untrusted or
+  malicious apps. The six shortcut trampolines remain non-exported; the guest launcher can reach
+  them only through the engine's stubbed `LauncherApps` service.
 - **Local diagnostics are unencrypted app-private files.** Cloned-app crash/launch-failure
   reports, the last-launch record and the dismissed marker live in CalcVault's private storage
   outside the encrypted vault, like cloned-app data. They are never transmitted by CalcVault;
@@ -423,32 +446,34 @@ PIN-wrapped blob ──RSA-2048 OAEP-SHA256 with Android Keystore key (non-expor
   confirmed on the device**. v1.1.4's launcher-style Home, cloned-app crash diagnostics and
   `android:largeHeap="true"` change, v1.1.5's rebuilt launcher Home, task-reorder fix and expanded
   diagnostics, v1.1.6's launcher alignment and connectivity UID fix, v1.1.7's dynamic receiver
-  fix, and v1.1.8's Lawnchair/Launcher3-style launcher rebuild have **not** been verified on a
-  device by the maintainer; `largeHeap` is a compatibility mitigation for apps like Discord, not a
-  confirmed Discord fix. Verification for v1.1.8 was: compilation, **78 passing JVM unit tests**
-  across 10 classes (expression engine, PIN lockout, calculator helpers, vault crypto,
-  `ClientTransactionHandler` API 28–36 binary signatures/proxy overrides, 13 launch diagnostics /
-  task-id / split-metadata tests, 8 read-only cloned-APK staging tests, 9 crash-store tests, 9
-  cloned-app failure-formatting/matching tests, and 11 launcher page/filter/prefs-model tests), a
-  signed release build, `lintVitalRelease`, merged-manifest inspection (`versionCode=11`,
-  `versionName=1.1.8`, unchanged permissions, `largeHeap=true`, `usesCleartextTraffic=true`),
-  `zipalign` and `apksigner` verification. Other runtime behaviour (hidden-API bypass on Android
-  15/16, foreground-service limits, guest icons, `FLAG_SECURE` handoff, external launcher
-  launching, the rebuilt launcher Home and system-bar icons, the connectivity and receiver fixes
-  on devices, and the Clock fix) likewise remains untested end-to-end by the maintainer. Please
-  report device results via GitHub Issues.
+  fix, v1.1.8's Compose Home recreation, and **v1.1.9's bundled real Lawnchair guest Home,
+  permission expansion and LauncherApps/UserManager/AppWidget stubs have not been verified on a
+  device by the maintainer**. In particular, on-device behavior of `LauncherApps`,
+  `UserManager`, hidden `LauncherUserInfo`/`LauncherActivityInfoInternal`/`UserProperties`
+  reflection, guest icon/label loading, `app.lawnchair` process startup, its providers, permission
+  denials, task/recents behavior, and the synthetic shortcut round-trip are **untested at
+  runtime** and must be validated on hardware. `largeHeap` is a compatibility mitigation for apps
+  like Discord, not a confirmed Discord fix. Verification for v1.1.9 was: compilation, JVM unit
+  tests (73), a signed release build, `lintVitalRelease`, merged-manifest and
+  asset inspection (`versionCode=12`, `versionName=1.1.9`, bundled `lawnchair-v15.apk` SHA-256,
+  six private shortcut trampolines, expanded normal permissions with no dangerous runtime/special
+  permissions, `largeHeap=true`, `usesCleartextTraffic=true`), and `apksigner` verification. Other
+  runtime behaviour (hidden-API bypass on Android 15/16, foreground-service limits, `FLAG_SECURE`
+  handoff, connectivity and receiver fixes on devices, the Clock fix) likewise remains untested
+  end-to-end by the maintainer. Please report device results via GitHub Issues.
 - **Not a system-level app hider or a full launcher replacement.** Cloning an app does not hide or
   uninstall the copy on your phone, does not hide CalcVault itself beyond its `Calculator`
   label/icon, and does not stop Android recents or notifications from showing cloned apps. The
-  original app on the phone stays installed and visible. The built-in Home screen (rebuilt in
-  v1.1.8 in Lawnchair/Launcher3 style) is an original Compose launcher inside CalcVault, not an
-  Android `HOME` activity: CalcVault cannot be selected as the phone's default launcher, and the
-  built-in Home does not yet have drag-and-drop icon repositioning, folders, app widgets, icon
-  packs or notification dots. The external-launcher card in Settings only detects and opens
-  launchers installed separately; CalcVault does not bundle the Lawnchair app and cannot set
-  another app as your default home without Android's Home settings screen. CalcVault also does
-  not provide Google Play Store, Google Play services or Google account sign-in inside the
-  virtual space.
+  original app on the phone stays installed and visible. The vault Home is the **real bundled
+  Lawnchair launcher** (official v15.0.0-beta3.0 APK) running as a guest `HOME` activity inside
+  CalcVault's virtual space — not an app installed on the phone and not an Android system launcher
+  replacement: CalcVault cannot be selected as the phone's default launcher. Its launcher scope is
+  limited to cloned virtual apps plus the six synthetic vault shortcuts; it does not see the
+  phone's normal apps, Google Play Store, Google Play services or system widgets, and features
+  dependent on undeclared permissions (contacts, usage access, widgets, badges, media storage,
+  etc.) may be denied. Recents may show the guest launcher and cloned apps as separate tasks.
+  **System Home settings** in Settings only opens Android's Home settings for the phone's real
+  default launcher.
 - **Cloned apps may fail.** Engine limitations include: no dangerous runtime permissions granted
   (camera, microphone, location, contacts, storage, etc.), no per-app network blocking, no GMS
   installation, fake/fallback signatures on some Android versions, SELinux denials, scoped-storage
@@ -539,21 +564,26 @@ Full steps and verification commands are in [RELEASING.md](RELEASING.md).
 
 ### About Lawnchair
 
-CalcVault does **not** include the Lawnchair app, and does not copy Lawnchair or AOSP Launcher3
-code, resources, icons or assets. [Lawnchair](https://github.com/LawnchairLauncher/lawnchair)
-(Apache-2.0) and AOSP Launcher3 are open-source references for how the built-in Home behaves; the
-implementation in `HomeTab.kt` is original Compose code: a full-screen wallpaper, 4×4 workspace
-pages, a transparent icon-only five-slot dock, a page indicator above the dock, a translucent All
-Apps drawer with a pill search field, floating long-press Home options, a full-screen wallpaper
-picker and white system-bar icons on Home. It is not an Android `HOME` activity and currently has
-no drag-and-drop repositioning, folders or widgets.
+CalcVault bundles the official, unmodified [Lawnchair](https://github.com/LawnchairLauncher/lawnchair)
+v15.0.0-beta3.0 release APK (source tag `v15.0.0-beta3.0`, commit
+`505dbc40e6154c05158b5d0271c45f6a885a411b`; package `app.lawnchair`, versionCode `1500020300`,
+versionName `15.Beta 3`; SHA-256
+`d4200d0985169fd79ba1bd225d653f2a2fe7b50aa07cb0d05ca64c7623f86059`) at
+`app/src/main/assets/lawnchair-v15.apk`. Lawnchair is licensed under the Apache License 2.0; the
+upstream `LICENSE.txt` is bundled verbatim at `app/src/main/assets/LICENSE.txt`, with attribution
+in `app/src/main/assets/NOTICE.txt` and the pinned hash in `app/src/main/assets/SHA256SUMS.txt`
+(and in the repository-level [NOTICE](NOTICE)). Lawnchair is an independent project and is not
+affiliated with CalcVault.
 
-The Settings Home launcher section only asks Android for apps that declare a `HOME` activity
-(using the `<queries>` entry in the manifest), shows their own icons and labels, and starts the
-package you choose when you tap **Open**. Lawnchair is a separate open-source project distributed
-under its own license; install it from its own release channel if you want to use it as your
-phone's launcher. The optional **Get Lawnchair** button opens
-`https://github.com/LawnchairLauncher/lawnchair/releases/latest` in your browser.
+At runtime CalcVault verifies the asset size/SHA-256, copies it to private storage, installs it
+into the virtual space (skipping reinstalls when version `1500020300` is already present), and
+launches `app.lawnchair.LawnchairLauncher` as a guest `HOME` activity. The guest sees cloned apps
+and six synthetic vault shortcuts through CalcVault's patched `LauncherApps`/`UserManager`/
+`AppWidgetManager` stubs. Because it runs inside the virtual space under CalcVault's UID, its
+behavior is **experimental and not device-verified**; widgets, contacts, usage-access features,
+notification badges, media permissions and anything needing permissions CalcVault does not
+declare may fail or degrade. The bundled APK is never listed in Manage Apps and cannot be
+uninstalled or overwritten by cloning another APK.
 
 ### Tech stack
 
@@ -571,29 +601,31 @@ phone's launcher. The optional **Get Lawnchair** button opens
 
 ```
 app/src/main/java/io/github/maltsoup/calcvault/
-  MainActivity.kt              # FLAG_SECURE + auto-lock lifecycle
+  MainActivity.kt              # FLAG_SECURE + auto-lock lifecycle; singleTop vault shortcut routing
   CalcVaultApplication.kt      # starts VirtualCore in every process; holds the repository
+  vault/VaultTarget.kt         # wire names for the six synthetic vault shortcuts
+  shortcuts/ShortcutActivity.kt # private exported=false trampolines to MainActivity
   calc/CalculatorEngine.kt     # tokenizer → parser → evaluator + formatter (pure Kotlin)
   vault/VaultCrypto.kt         # PIN/Keystore key wrapping + streaming AES-GCM
   vault/VaultRepository.kt     # session, encrypted index, import/thumbnails/temp files
   vault/PinThrottle.kt         # pure brute-force throttle
-  virtual/VirtualSpace.kt      # clone/install/list/launch/remove + guest icon/label loading + launch feedback
-  virtual/Launchers.kt         # installed HOME-launcher discovery/launch + default-home settings
+  virtual/VirtualSpace.kt      # clone/install/list/launch/remove + bundled Lawnchair asset install/launch + guest icon/label loading
+  virtual/Launchers.kt         # opens Android's system Home settings
   virtual/ClonedAppDiagnostics.kt  # host-side crash/exit-reason collector, launch record, clipboard, clear
   virtual/ClonedAppFailures.kt # pure failure/exit-reason models, merging, report formatting, launch encoding
-  ui/CalculatorScreen.kt       # calculator facade, PIN setup, history
-  ui/vault/VaultScreen.kt      # launcher-home navigation shell, top bar, snackbar, dialogs, pickers, crash polling
-  ui/vault/HomeTab.kt          # Lawnchair/Launcher3-style home (wallpapers, 4x4 pages, transparent 5-icon dock, All Apps/search pill, Home options, icon menus)
-  ui/vault/LauncherModel.kt    # pure launcher layout/filter/prefs/wallpaper model (JVM-tested)
-  ui/vault/LauncherPrefs.kt    # local hidden-from-Home, wallpaper and Add-new-to-Home preferences
+  ui/CalculatorScreen.kt       # calculator facade, PIN setup, history, reset token
+  ui/vault/VaultScreen.kt      # vault navigation shell, shortcut routing, top bar, snackbar, dialogs, pickers, crash polling
+  ui/vault/HomeTab.kt          # host vault Home: launches bundled Lawnchair, retry + fallback tabs
   ui/vault/CrashDiagnosticsUi.kt   # cloned-app crash dialog + Settings diagnostics section
-  ui/vault/LauncherSection.kt  # external-launcher picker card (Settings)
-  ui/vault/VirtualSpaceTab.kt  # Manage Apps manager UI + controller (launch/install/uninstall)
+  ui/vault/LauncherSection.kt  # bundled Lawnchair status/open card (Settings)
+  ui/vault/VirtualSpaceTab.kt  # Manage Apps manager UI + controller (launch/install/uninstall, bundled Home)
   ui/vault/Viewers.kt          # encrypted image viewer + video player
   ui/vault/SettingsTab.kt      # settings, change PIN, stats, launcher, cloned-app diagnostics
   ui/theme/Theme.kt            # Material You + fallback palette
+app/src/main/assets/           # official bundled lawnchair-v15.apk + LICENSE.txt + NOTICE.txt + SHA256SUMS.txt
 app/src/test/java/...          # engine, throttle, helper, vault, transaction-handler signature, launch-diagnostics,
-                               # read-only cloned-APK, crash-store, cloned-app failure and launcher-model tests (78 JVM tests)
+                               # read-only cloned-APK, crash-store, cloned-app failure, manifest permission and
+                               # bundled-launcher tests (73)
 virtualapp/                    # patched VirtualApp library module (see its README.md)
   src/main/java/com/lody/virtual/helper/crash/GuestCrashStore.java  # bounded local crash + launch-failure report store
 scripts/                       # keystore generator, VirtualApp native rebuild script
@@ -617,6 +649,11 @@ LGPL-3.0 Substrate components in `virtualapp/licenses/LGPL-3.0.txt`):
   `virtualapp/licenses/LGPL-3.0.txt`), And64InlineHook and fake_dlfcn (MIT), fbjni (bundled source
   headers declare a BSD-style license; upstream is now Apache-2.0), and Hacker Disassembler Engine
   64 (copyright notice in source).
+- **Lawnchair** — official v15.0.0-beta3.0 release APK bundled unmodified in
+  `app/src/main/assets/lawnchair-v15.apk` and run as a guest app in the virtual space, licensed
+  under Apache-2.0; license copy in `app/src/main/assets/LICENSE.txt`, attribution in
+  `app/src/main/assets/NOTICE.txt` and [NOTICE](NOTICE), hash in
+  `app/src/main/assets/SHA256SUMS.txt`.
 - AndroidX / Jetpack Compose, Kotlin, kotlinx.coroutines (Apache-2.0).
 - Engine Maven dependencies: `me.weishu:epic` (Apache-2.0), `me.weishu:free_reflection` (MIT),
   `org.lsposed.hiddenapibypass` (Apache-2.0), `com.getkeepsafe.relinker` (Apache-2.0), and
@@ -627,13 +664,12 @@ LGPL-3.0 Substrate components in `virtualapp/licenses/LGPL-3.0.txt`):
 
 ## Roadmap
 
-- More runtime verification of the virtual space on real devices (Android 13–16), including the
-  v1.1.5 Clock task-reorder fix and expanded diagnostics, the v1.1.6 launcher alignment, the
-  v1.1.7 dynamic receiver flag fix, the v1.1.8 Lawnchair/Launcher3-style launcher rebuild, and
-  confirming on-device that the Connectivity UID rewrite and receiver fixes let Discord/Cronet
-  and other cloned apps run (collecting fresh diagnostic reports for any app that still fails).
-- Launcher features still to consider: drag-and-drop icon repositioning, folders, app widgets,
-  icon pack support and notification dots.
+- More runtime verification of the virtual space on real devices (Android 8–16), especially the
+  v1.1.9 bundled Lawnchair guest Home, guest `LauncherApps`/`UserManager`/`AppWidget` stubs,
+  synthetic vault shortcut round-trip, expanded normal permissions, and whether cloned apps such
+  as Discord/Cronet still fail (collecting fresh diagnostic reports for any app that fails).
+- Bundled-launcher refinements based on device testing: guest provider/widget/recents behavior,
+  permission-denial fallbacks and app-icon/label edge cases.
 - Optional per-clone permission prompts and hardware-permission support.
 - Optional biometric unlock (Keystore user-auth-bound key).
 - Encrypted vault backup/export and import.
@@ -644,11 +680,14 @@ LGPL-3.0 Substrate components in `virtualapp/licenses/LGPL-3.0.txt`):
 ## Disclaimer
 
 CalcVault is an independent open-source project. It is **not affiliated with, endorsed by, or
-sponsored by Google LLC**, asLody/ISEKHON, or the makers of “Calculator Vault – App Hider” or any
-similar app. “Google”, “Google Calculator” and “Android” are trademarks of Google LLC. All
-CalcVault code, resources, icons, branding and signing keys in this repository are original to
-this project; no third-party app binaries or assets are redistributed beyond the open-source
-VirtualApp engine sources and libraries listed above.
+sponsored by Google LLC, the Lawnchair project, asLody/ISEKHON, or the makers of “Calculator Vault
+– App Hider” or any similar app**. “Google”, “Google Calculator” and “Android” are trademarks of
+Google LLC; “Lawnchair” identifies the independent open-source launcher bundled unmodified under
+its Apache-2.0 license. CalcVault's own code, resources, icons, branding and signing keys are
+original to this project (the original calculator UI and vault code do not copy Google Calculator
+or reference-app assets); third-party binaries and assets redistributed in this repository are
+limited to the open-source VirtualApp engine sources/libraries and the official unmodified
+Lawnchair APK, each listed with attribution in [NOTICE](NOTICE) and its license files.
 
 ## License
 

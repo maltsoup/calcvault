@@ -2,4 +2,12 @@
 <resources>
     <!-- Launcher label intentionally reads "Calculator" so the app blends in as a calculator. -->
     <string name="app_name">Calculator</string>
+
+    <!-- Synthetic vault shortcuts shown in the bundled guest Lawnchair launcher. -->
+    <string name="shortcut_images">Images</string>
+    <string name="shortcut_videos">Videos</string>
+    <string name="shortcut_files">Files</string>
+    <string name="shortcut_apps">Manage Apps</string>
+    <string name="shortcut_settings">Settings</string>
+    <string name="shortcut_calculator">Calculator</string>
 </resources>

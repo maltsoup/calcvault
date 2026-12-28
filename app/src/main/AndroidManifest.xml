@@ -15,8 +15,46 @@
         - REORDER_TASKS: a normal install-time permission that lets the engine bring an existing
           virtual task to the front when a cloned app reopens its own task. Android 16 rejects
           moveTaskToFront without it (Clock's options menu hit this).
-        No dangerous runtime permissions (camera, microphone, location, contacts, storage, ...)
-        are requested, so cloned apps asking for those receive "denied".
+
+        v1.1.9 adds the install-time (normal protection level) permissions the original
+        Calculator Vault app declares for its virtual space. Cloned apps run in CalcVault's
+        process and call system services with our UID, so a service that checks a normal
+        permission (for example VIBRATE) throws SecurityException unless the host also declares
+        it. These need no runtime prompt and grant no access to the user's photos, contacts,
+        location, camera, microphone or storage:
+        - VIBRATE: Vibrator.vibrate() on Android 12+ (IVibratorManagerService). Clock's
+          "Vibrate" settings switch crashed with "Neither user ... nor current process has
+          android.permission.VIBRATE" without it.
+        - MODIFY_AUDIO_SETTINGS: AudioManager mode/volume/speaker/Bluetooth-SCO calls.
+        - CHANGE_NETWORK_STATE / CHANGE_WIFI_STATE / CHANGE_WIFI_MULTICAST_STATE: connectivity
+          requests, Wi-Fi state calls and multicast locks used by LAN/cast apps.
+        - ACCESS_WIFI_STATE is already present.
+        - ACCESS_LOCATION_EXTRA_COMMANDS: LocationManager.sendExtraCommand (not location data).
+        - ACCESS_NOTIFICATION_POLICY: Do Not Disturb / ringer-mode controls.
+        - DISABLE_KEYGUARD: alarm/clock-style apps dismissing the keyguard.
+        - BROADCAST_STICKY: legacy sticky-broadcast removal.
+        - EXPAND_STATUS_BAR: apps that ask to open the notification shade.
+        - GET_PACKAGE_SIZE / GET_TASKS / KILL_BACKGROUND_PROCESSES: legacy package, task and
+          "cleaner" APIs (TaskManager/Galaxy-phone style apps call these).
+        - READ_BASIC_PHONE_STATE: non-identifying telephony state.
+        - MANAGE_OWN_CALLS: self-managed VoIP/connection services.
+        - READ_INSTALL_SESSIONS / REQUEST_DELETE_PACKAGES: PackageInstaller session/uninstall
+          checks.
+        - REQUEST_IGNORE_BATTERY_OPTIMIZATIONS / RUN_USER_INITIATED_JOBS: battery-exemption
+          prompt and user-initiated jobs.
+        - REQUEST_PASSWORD_COMPLEXITY: password-complexity checks.
+        - SET_WALLPAPER / SET_WALLPAPER_HINTS: wallpaper/theme apps cloned into the vault.
+        - READ_SYNC_SETTINGS / WRITE_SYNC_SETTINGS / READ_SYNC_STATS: legacy sync settings.
+        - com.android.alarm.permission.SET_ALARM: setting alarm-clock intents.
+        - USE_FINGERPRINT / USE_BIOMETRIC: BiometricPrompt (the system prompt still requires
+          the user's fingerprint/face).
+        - BLUETOOTH / BLUETOOTH_ADMIN (maxSdkVersion 30): install-time Bluetooth on Android
+          8-11; Android 12+ Bluetooth needs runtime BLUETOOTH_CONNECT/SCAN, which CalcVault
+          does not request.
+
+        No dangerous runtime permissions (camera, microphone, location, contacts, storage,
+        notifications, phone, SMS, ...) are requested, so cloned apps asking for those receive
+        "denied".
     -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -25,6 +63,42 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.REORDER_TASKS" />
+
+    <!-- Install-time (normal) permissions used by cloned apps through CalcVault's process UID.
+         They do not require runtime prompts and do not grant access to user data. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_LOCATION_EXTRA_COMMANDS" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+    <uses-permission android:name="android.permission.DISABLE_KEYGUARD" />
+    <uses-permission android:name="android.permission.BROADCAST_STICKY" />
+    <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <uses-permission android:name="android.permission.GET_PACKAGE_SIZE" />
+    <uses-permission android:name="android.permission.GET_TASKS" />
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
+    <uses-permission android:name="android.permission.READ_BASIC_PHONE_STATE" />
+    <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <uses-permission android:name="android.permission.READ_INSTALL_SESSIONS" />
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
+    <uses-permission android:name="android.permission.REQUEST_PASSWORD_COMPLEXITY" />
+    <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <uses-permission android:name="android.permission.SET_WALLPAPER_HINTS" />
+    <uses-permission android:name="android.permission.READ_SYNC_SETTINGS" />
+    <uses-permission android:name="android.permission.WRITE_SYNC_SETTINGS" />
+    <uses-permission android:name="android.permission.READ_SYNC_STATS" />
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <uses-permission android:name="android.permission.USE_FINGERPRINT" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.fingerprint" android:required="false" />
 
     <!-- Lets the app see launchable apps and installed home launchers (for example Lawnchair)
          on Android 11+. -->
@@ -67,11 +141,92 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+
+        <!--
+            Private invisible trampolines exposed to the bundled guest Lawnchair launcher as
+            synthetic vault shortcuts (Images, Videos, Files, Manage Apps, Settings, Calculator).
+            They are exported="false": only the virtual-space engine's LauncherApps stub advertises
+            them to the guest launcher, which asks the engine to open them. Each hands over to
+            MainActivity with a VAULT_TARGET extra and finishes immediately.
+        -->
+        <activity
+            android:name=".shortcuts.ImagesActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:icon="@mipmap/ic_shortcut_images"
+            android:label="@string/shortcut_images"
+            android:noHistory="true"
+            android:theme="@style/Theme.CalcVault.Shortcut">
+            <meta-data
+                android:name="io.github.maltsoup.calcvault.VAULT_TARGET"
+                android:value="images" />
+        </activity>
+        <activity
+            android:name=".shortcuts.VideosActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:icon="@mipmap/ic_shortcut_videos"
+            android:label="@string/shortcut_videos"
+            android:noHistory="true"
+            android:theme="@style/Theme.CalcVault.Shortcut">
+            <meta-data
+                android:name="io.github.maltsoup.calcvault.VAULT_TARGET"
+                android:value="videos" />
+        </activity>
+        <activity
+            android:name=".shortcuts.FilesActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:icon="@mipmap/ic_shortcut_files"
+            android:label="@string/shortcut_files"
+            android:noHistory="true"
+            android:theme="@style/Theme.CalcVault.Shortcut">
+            <meta-data
+                android:name="io.github.maltsoup.calcvault.VAULT_TARGET"
+                android:value="files" />
+        </activity>
+        <activity
+            android:name=".shortcuts.AppsActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:icon="@mipmap/ic_shortcut_apps"
+            android:label="@string/shortcut_apps"
+            android:noHistory="true"
+            android:theme="@style/Theme.CalcVault.Shortcut">
+            <meta-data
+                android:name="io.github.maltsoup.calcvault.VAULT_TARGET"
+                android:value="apps" />
+        </activity>
+        <activity
+            android:name=".shortcuts.SettingsActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:icon="@mipmap/ic_shortcut_settings"
+            android:label="@string/shortcut_settings"
+            android:noHistory="true"
+            android:theme="@style/Theme.CalcVault.Shortcut">
+            <meta-data
+                android:name="io.github.maltsoup.calcvault.VAULT_TARGET"
+                android:value="settings" />
+        </activity>
+        <activity
+            android:name=".shortcuts.CalculatorActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/shortcut_calculator"
+            android:noHistory="true"
+            android:theme="@style/Theme.CalcVault.Shortcut">
+            <meta-data
+                android:name="io.github.maltsoup.calcvault.VAULT_TARGET"
+                android:value="lock" />
         </activity>
 
         <!-- Xposed support is disabled in CalcVault; drop the exported logcat service that

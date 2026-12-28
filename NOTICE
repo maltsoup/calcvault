@@ -43,10 +43,30 @@ reports, and a guarded/skipped task reorder for Android 16's
 virtualapp/src/main/jni and can be rebuilt with
 scripts/build-virtualapp-native.sh.
 
-CalcVault does not bundle Lawnchair or any other home launcher. The Home
-page and launcher picker only detect and start launchers the user has
-installed separately; those launchers remain under their own licenses and
-privacy practices.
+------------------------------------------------------------------------------
+Lawnchair (bundled guest launcher)
+------------------------------------------------------------------------------
+
+This product bundles the official, unmodified Lawnchair v15.0.0-beta3.0
+release APK as an app asset (`app/src/main/assets/lawnchair-v15.apk`) and
+installs it into CalcVault's virtual space as the guest Home launcher.
+
+- Project: Lawnchair (https://github.com/LawnchairLauncher/lawnchair)
+- Upstream release: v15.0.0-beta3.0 (source commit
+  505dbc40e6154c05158b5d0271c45f6a885a411b; upstream release id 310689471)
+- Package: app.lawnchair
+- versionName: 15.Beta 3 / versionCode: 1500020300
+- Bundled APK SHA-256:
+  d4200d0985169fd79ba1bd225d653f2a2fe7b50aa07cb0d05ca64c7623f86059
+- License: Apache License, Version 2.0. The upstream LICENSE.txt is bundled
+  verbatim at `app/src/main/assets/LICENSE.txt`; the same attribution, hash
+  and non-affiliation notice is at `app/src/main/assets/NOTICE.txt` and
+  `app/src/main/assets/SHA256SUMS.txt`.
+
+Lawnchair is an independent open-source project. CalcVault is not
+affiliated with, endorsed by, or sponsored by the Lawnchair project, Google
+or the Android Open Source Project. "Lawnchair" and "Android" are used only
+to identify the upstream software.
 
 -------------------------------------------------------------------------------
 Native engine components compiled into libva++.so

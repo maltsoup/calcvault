@@ -52,7 +52,11 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun SettingsTab(repo: VaultRepository, onNotify: (String) -> Unit = {}) {
+fun SettingsTab(
+    repo: VaultRepository,
+    controller: VirtualSpaceController,
+    onNotify: (String) -> Unit = {},
+) {
     var showChangePin by remember { mutableStateOf(false) }
 
     val photos = repo.items.count { it.type == VaultItemType.IMAGE }
@@ -84,8 +88,10 @@ fun SettingsTab(repo: VaultRepository, onNotify: (String) -> Unit = {}) {
             NoteText(
                 "The vault locks automatically whenever the app goes to the background " +
                     "(except while a system picker or an external viewer is open), including " +
-                    "when you open an app in the virtual space. Screenshots and the recents " +
-                    "preview are blocked while unlocked.",
+                    "when you open the bundled Lawnchair guest Home or an app in the virtual " +
+                    "space. Screenshots and the recents preview are blocked while unlocked; " +
+                    "cloned apps and the guest launcher run in their own tasks and may leave " +
+                    "entries in Android's recent apps.",
             )
         }
 
@@ -121,7 +127,7 @@ fun SettingsTab(repo: VaultRepository, onNotify: (String) -> Unit = {}) {
             )
         }
 
-        LauncherSection(onNotify = onNotify)
+        LauncherSection(controller = controller, onNotify = onNotify)
 
         SettingsSection(title = "Storage") {
             SettingsRow(
@@ -138,8 +144,9 @@ fun SettingsTab(repo: VaultRepository, onNotify: (String) -> Unit = {}) {
             )
             NoteText(
                 "These counts cover encrypted vault items only. Apps cloned into the virtual " +
-                    "space (Manage Apps on the home screen) are stored separately in this app's " +
-                    "private storage and are not encrypted by the vault PIN.",
+                    "space (Manage Apps) and the bundled Lawnchair guest Home are stored " +
+                    "separately in this app's private storage and are not encrypted by the " +
+                    "vault PIN.",
             )
         }
 
@@ -152,21 +159,26 @@ fun SettingsTab(repo: VaultRepository, onNotify: (String) -> Unit = {}) {
                 subtitle = "Open source · Apache-2.0",
             )
             NoteText(
-                "A working calculator with an encrypted vault, a launcher-style home screen and " +
-                    "an experimental virtual space for cloned apps. No ads, no analytics, no " +
-                    "accounts. The calculator and vault make no network calls; the INTERNET " +
-                    "permission exists only so apps cloned into the virtual space can use the " +
-                    "network. Launcher apps and the optional Lawnchair link open in other apps " +
-                    "only when you tap them.",
+                "A working calculator with an encrypted vault, the official Lawnchair " +
+                    "launcher bundled as the vault Home, and an experimental virtual space for " +
+                    "cloned apps. No ads, no analytics, no accounts. The calculator and vault " +
+                    "make no network calls; INTERNET, cleartext HTTP and the large heap exist " +
+                    "only so apps cloned into the virtual space (and the guest Lawnchair Home) " +
+                    "can run. Cloned apps execute with CalcVault's UID and the expanded set of " +
+                    "install-time normal permissions in the manifest; dangerous runtime " +
+                    "permissions (camera, microphone, location, contacts, storage, " +
+                    "notifications, phone, SMS…) are not requested and are reported as denied.",
             )
             NoteText(
                 "Not affiliated with Google, Lawnchair or with any “Calculator Vault” app. " +
-                    "The built-in Home is an original Compose launcher modeled on " +
-                    "Lawnchair/Launcher3 behavior; no Lawnchair code, resources or icons are " +
-                    "bundled. Lawnchair is a separate launcher app that CalcVault can list and " +
-                    "open when you have installed it. The virtual space uses the open-source " +
-                    "VirtualApp engine (Apache-2.0); cloned apps run under this app's identity " +
-                    "and may not work on every Android version or with every app.",
+                    "The bundled Home is the official, unmodified Lawnchair v15.0.0-beta3.0 " +
+                    "release (version 15.Beta 3, package app.lawnchair, Apache-2.0) running as a " +
+                    "guest app in the virtual space; its license and NOTICE are included in the " +
+                    "app assets. The virtual space uses the open-source VirtualApp engine " +
+                    "(Apache-2.0). Cloned apps and guest Lawnchair remain experimental: task and " +
+                    "recents behavior, widgets, notifications, permission-dependent features and " +
+                    "some apps may not work on every Android version. Cloned-app diagnostics stay " +
+                    "on-device and are only shared when you tap Copy.",
             )
         }
     }
@@ -234,7 +246,7 @@ private fun SettingsRow(
 }
 
 @Composable
-private fun StatLine(label: String, value: String) {
+internal fun StatLine(label: String, value: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()

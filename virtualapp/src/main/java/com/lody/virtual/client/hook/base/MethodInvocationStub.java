@@ -33,6 +33,7 @@ public class MethodInvocationStub<T> {
     private T mBaseInterface;
     private T mProxyInterface;
     private String mIdentityName;
+    private MethodProxy mFallbackProxy;
     private LogInvocation.Condition mInvocationLoggingCondition = LogInvocation.Condition.NEVER;
 
 
@@ -113,6 +114,18 @@ public class MethodInvocationStub<T> {
     }
 
     /**
+     * Installs a fallback used when no explicit {@link MethodProxy} is registered for a method
+     * name. Explicit proxies keep precedence, including disabled ones.
+     */
+    public void setFallbackProxy(MethodProxy fallbackProxy) {
+        this.mFallbackProxy = fallbackProxy;
+    }
+
+    public MethodProxy getFallbackProxy() {
+        return mFallbackProxy;
+    }
+
+    /**
      * Remove a method proxy.
      *
      * @param methodProxy target proxy
@@ -167,6 +180,9 @@ public class MethodInvocationStub<T> {
         @Override
         public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
             MethodProxy methodProxy = getMethodProxy(method.getName());
+            if (methodProxy == null) {
+                methodProxy = mFallbackProxy;
+            }
             boolean useProxy = (methodProxy != null && methodProxy.isEnable());
             boolean mightLog = (mInvocationLoggingCondition != LogInvocation.Condition.NEVER) ||
                     (methodProxy != null && methodProxy.getInvocationLoggingCondition() != LogInvocation.Condition.NEVER);
@@ -176,8 +192,10 @@ public class MethodInvocationStub<T> {
             Throwable exception = null;
             if (mightLog) {
                 // Arguments to string is done before the method is called because the method might actually change it
-                argStr = Arrays.toString(args);
-                argStr = argStr.substring(1, argStr.length()-1);
+                argStr = args == null ? "" : Arrays.toString(args);
+                if (argStr.length() >= 2 && argStr.charAt(0) == '[' && argStr.charAt(argStr.length() - 1) == ']') {
+                    argStr = argStr.substring(1, argStr.length() - 1);
+                }
             }
 
 

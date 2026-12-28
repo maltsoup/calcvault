@@ -62,6 +62,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.maltsoup.calcvault.virtual.BundledHomeResult
+import io.github.maltsoup.calcvault.virtual.BundledHomeStatus
 import io.github.maltsoup.calcvault.virtual.ClonedAppDiagnostics
 import io.github.maltsoup.calcvault.virtual.PhoneApp
 import io.github.maltsoup.calcvault.virtual.VaultApp
@@ -98,6 +100,12 @@ class VirtualSpaceController(
         private set
     var phoneApps by mutableStateOf<List<PhoneApp>>(emptyList())
         private set
+    var homeStatus by mutableStateOf<BundledHomeStatus?>(null)
+        private set
+    var homeBusyText by mutableStateOf<String?>(null)
+        private set
+    var homeError by mutableStateOf<String?>(null)
+        private set
 
     private val mutex = Mutex()
 
@@ -119,6 +127,78 @@ class VirtualSpaceController(
         val phone = VirtualSpace.listPhoneApps(context)
         virtualApps = virtual
         phoneApps = phone
+    }
+
+    fun refreshBundledHomeStatus() {
+        scope.launch {
+            homeStatus = VirtualSpace.bundledHomeStatus()
+        }
+    }
+
+    /**
+     * Installs (or reuses) the bundled official Lawnchair in the virtual space and launches it
+     * as the guest Home. The host activity is intentionally not marked as an external flow, so
+     * CalcVault locks while the guest launcher is in front.
+     */
+    fun openBundledHome() {
+        if (homeBusyText != null) return
+        homeError = null
+        homeBusyText = "Preparing Lawnchair…"
+        scope.launch {
+            try {
+                val result = try {
+                    VirtualSpace.ensureBundledHome(context)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    BundledHomeResult.Failure(t.message ?: "Could not prepare bundled Lawnchair")
+                }
+                if (result is BundledHomeResult.Failure) {
+                    homeError = result.message
+                    return@launch
+                }
+                homeStatus = VirtualSpace.bundledHomeStatus()
+                homeBusyText = "Opening Lawnchair…"
+                withContext(Dispatchers.IO) {
+                    ClonedAppDiagnostics.recordLaunch(
+                        context,
+                        VirtualSpace.BUNDLED_HOME_PACKAGE,
+                        VirtualSpace.BUNDLED_HOME_LABEL,
+                    )
+                }
+                val error = VirtualSpace.launchBundledHome { lateError ->
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            ClonedAppDiagnostics.recordLaunchFailure(
+                                context,
+                                VirtualSpace.BUNDLED_HOME_PACKAGE,
+                                VirtualSpace.BUNDLED_HOME_LABEL,
+                                lateError,
+                            )
+                        }
+                        homeError = lateError
+                        notify(lateError)
+                    }
+                }
+                if (error != null) {
+                    withContext(Dispatchers.IO) {
+                        ClonedAppDiagnostics.recordLaunchFailure(
+                            context,
+                            VirtualSpace.BUNDLED_HOME_PACKAGE,
+                            VirtualSpace.BUNDLED_HOME_LABEL,
+                            error,
+                        )
+                    }
+                    homeError = error
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                homeError = t.message?.takeIf { it.isNotBlank() } ?: "Could not open Lawnchair"
+            } finally {
+                homeBusyText = null
+            }
+        }
     }
 
     private fun isInstalled(packageName: String): Boolean =
@@ -162,16 +242,6 @@ class VirtualSpaceController(
     private suspend fun finishInstall(result: VirtualInstallResult, installedVerb: String) {
         when (result) {
             is VirtualInstallResult.Success -> {
-                withContext(Dispatchers.IO) {
-                    val hidden = LauncherPrefs.hiddenPackages(context)
-                    val updated = hiddenPackagesAfterInstall(
-                        hidden = hidden,
-                        packageName = result.packageName,
-                        addToHome = LauncherPrefs.addNewToHome(context),
-                        isNewInstall = !result.updated,
-                    )
-                    if (updated != hidden) LauncherPrefs.saveHiddenPackages(context, updated)
-                }
                 try {
                     reload()
                 } catch (e: CancellationException) {
@@ -205,9 +275,6 @@ class VirtualSpaceController(
                     false
                 }
                 if (ok) {
-                    withContext(Dispatchers.IO) {
-                        LauncherPrefs.resetHiddenPackage(context, app.packageName)
-                    }
                     try {
                         reload()
                     } catch (e: CancellationException) {

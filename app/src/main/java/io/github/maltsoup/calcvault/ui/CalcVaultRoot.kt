@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.LocalContext
 import io.github.maltsoup.calcvault.MainActivity
 import io.github.maltsoup.calcvault.ui.vault.VaultScreen
 import io.github.maltsoup.calcvault.vault.VaultRepository
+import io.github.maltsoup.calcvault.vault.VaultTarget
 
 /**
  * Top-level switch of the disguise:
@@ -16,7 +17,12 @@ import io.github.maltsoup.calcvault.vault.VaultRepository
  *  - unlocked → the encrypted vault
  */
 @Composable
-fun CalcVaultRoot(repository: VaultRepository) {
+fun CalcVaultRoot(
+    repository: VaultRepository,
+    pendingTarget: VaultTarget? = null,
+    calculatorResetToken: Int = 0,
+    onPendingTargetConsumed: () -> Unit = {},
+) {
     val activity = LocalContext.current.findMainActivity()
     val unlocked = repository.unlocked
 
@@ -25,11 +31,13 @@ fun CalcVaultRoot(repository: VaultRepository) {
     if (unlocked) {
         VaultScreen(
             repository = repository,
+            pendingTarget = pendingTarget,
+            onPendingTargetConsumed = onPendingTargetConsumed,
             onRequestExternal = { activity?.allowExternalTransition() },
             onCancelExternal = { activity?.revokeExternalTransition() },
         )
     } else {
-        CalculatorScreen(repository)
+        CalculatorScreen(repository, resetToken = calculatorResetToken)
     }
 }
 

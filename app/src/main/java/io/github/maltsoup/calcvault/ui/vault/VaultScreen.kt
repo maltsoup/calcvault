@@ -1,9 +1,6 @@
 package io.github.maltsoup.calcvault.ui.vault
 
-import android.app.Activity
 import android.content.ActivityNotFoundException
-import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -14,7 +11,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +18,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -58,7 +53,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -69,7 +63,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -86,19 +79,17 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import io.github.maltsoup.calcvault.vault.ThemeMode
 import io.github.maltsoup.calcvault.vault.VaultItem
 import io.github.maltsoup.calcvault.vault.VaultItemType
 import io.github.maltsoup.calcvault.vault.VaultRepository
+import io.github.maltsoup.calcvault.vault.VaultTarget
 import io.github.maltsoup.calcvault.virtual.ClonedAppDiagnostics
 import io.github.maltsoup.calcvault.virtual.ClonedAppFailure
 import io.github.maltsoup.calcvault.virtual.ClonedFailureKind
@@ -109,12 +100,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
-private tailrec fun Context.findActivity(): Activity? = when (this) {
-    is Activity -> this
-    is ContextWrapper -> baseContext.findActivity()
-    else -> null
-}
-
 enum class VaultTab(val label: String, val icon: ImageVector) {
     PHOTOS("Images", Icons.Rounded.PhotoLibrary),
     VIDEOS("Videos", Icons.Rounded.VideoLibrary),
@@ -123,46 +108,41 @@ enum class VaultTab(val label: String, val icon: ImageVector) {
     SETTINGS("Settings", Icons.Rounded.Settings),
 }
 
+private fun VaultTarget?.toVaultTab(): VaultTab? = when (this) {
+    VaultTarget.IMAGES -> VaultTab.PHOTOS
+    VaultTarget.VIDEOS -> VaultTab.VIDEOS
+    VaultTarget.FILES -> VaultTab.FILES
+    VaultTarget.APPS -> VaultTab.APPS
+    VaultTarget.SETTINGS -> VaultTab.SETTINGS
+    VaultTarget.LOCK, null -> null
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VaultScreen(
     repository: VaultRepository,
     onRequestExternal: () -> Unit,
     onCancelExternal: () -> Unit = {},
+    pendingTarget: VaultTarget? = null,
+    onPendingTargetConsumed: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var selected by rememberSaveable { mutableStateOf(VaultTab.PHOTOS) }
-    var onHome by rememberSaveable { mutableStateOf(true) }
+    val initialTab = remember { pendingTarget.toVaultTab() }
+    var selected by rememberSaveable { mutableStateOf(initialTab ?: VaultTab.PHOTOS) }
+    var onHome by rememberSaveable { mutableStateOf(initialTab == null) }
 
-    val darkTheme = when (repository.themeMode) {
-        ThemeMode.SYSTEM -> isSystemInDarkTheme()
-        ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
-    }
-    // CalcVaultTheme sets system-bar icon appearance from the app theme. Home shows dark
-    // wallpapers with white labels, so override it there and restore it on detail screens.
-    // This SideEffect runs after the theme's own SideEffect (child effects run later).
-    SideEffect {
-        val window = context.findActivity()?.window ?: return@SideEffect
-        val controller = WindowCompat.getInsetsController(window, view)
-        controller.isAppearanceLightStatusBars = !darkTheme && !onHome
-        controller.isAppearanceLightNavigationBars = !darkTheme && !onHome
-    }
-    // The vault is about to leave composition (lock/auto-lock): put the theme-based system-bar
-    // icon appearance back so the calculator facade is not left with white icons on a light UI.
-    DisposableEffect(darkTheme) {
-        onDispose {
-            val window = context.findActivity()?.window
-            if (window != null) {
-                val controller = WindowCompat.getInsetsController(window, view)
-                controller.isAppearanceLightStatusBars = !darkTheme
-                controller.isAppearanceLightNavigationBars = !darkTheme
-            }
+    // A shortcut target that arrives while the vault is already open jumps straight to the tab.
+    LaunchedEffect(pendingTarget) {
+        val target = pendingTarget ?: return@LaunchedEffect
+        val tab = target.toVaultTab()
+        if (tab != null) {
+            selected = tab
+            onHome = false
         }
+        onPendingTargetConsumed()
     }
     var viewerPhoto by remember { mutableStateOf<VaultItem?>(null) }
     var viewerVideo by remember { mutableStateOf<VaultItem?>(null) }
@@ -313,47 +293,49 @@ fun VaultScreen(
     }
 
     Scaffold(
-        containerColor = if (onHome) Color.Transparent else MaterialTheme.colorScheme.background,
-        contentWindowInsets = if (onHome) {
-            WindowInsets(0, 0, 0, 0)
-        } else {
-            ScaffoldDefaults.contentWindowInsets
-        },
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            if (!onHome) {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text(selected.label, style = MaterialTheme.typography.titleLarge)
-                            Text(
-                                text = when (selected) {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            text = if (onHome) "Home" else selected.label,
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                        Text(
+                            text = if (onHome) {
+                                "Lawnchair · virtual space"
+                            } else {
+                                when (selected) {
                                     VaultTab.APPS -> "Virtual space · cloned apps"
                                     VaultTab.SETTINGS -> "Vault & app settings"
                                     else -> "Encrypted vault"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    },
-                    navigationIcon = {
+                                }
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                navigationIcon = {
+                    if (!onHome) {
                         IconButton(onClick = { onHome = true }) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = "Back to home",
                             )
                         }
-                    },
-                    actions = {
-                        IconButton(onClick = { repository.lock() }) {
-                            Icon(Icons.Rounded.Lock, contentDescription = "Lock vault")
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = MaterialTheme.colorScheme.background,
-                    ),
-                )
-            }
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { repository.lock() }) {
+                        Icon(Icons.Rounded.Lock, contentDescription = "Lock vault")
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
         },
         floatingActionButton = {
             if (!onHome && selected != VaultTab.SETTINGS) {
@@ -421,6 +403,7 @@ fun VaultScreen(
                     )
                     VaultTab.SETTINGS -> SettingsTab(
                         repo = repository,
+                        controller = virtualController,
                         onNotify = { message -> notify(message) },
                     )
                 }

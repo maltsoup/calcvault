@@ -1,0 +1,28 @@
+Lawnchair — bundled guest launcher
+==================================
+
+CalcVault bundles the official Lawnchair release APK unmodified as an asset and runs it
+inside CalcVault's virtual space as the guest Home launcher.
+
+- Project: Lawnchair (https://github.com/LawnchairLauncher/lawnchair)
+- Upstream release: v15.0.0-beta3.0
+- Source commit: 505dbc40e6154c05158b5d0271c45f6a885a411b
+- Package: app.lawnchair
+- versionName: 15.Beta 3
+- versionCode: 1500020300
+- Bundled file: lawnchair-v15.apk
+- SHA-256: d4200d0985169fd79ba1bd225d653f2a2fe7b50aa07cb0d05ca64c7623f86059
+
+License
+-------
+Lawnchair is licensed under the Apache License, Version 2.0. The upstream LICENSE.txt is
+included verbatim next to this file as LICENSE.txt.
+
+Copyright (c) 2005-2008, The Android Open Source Project
+Copyright (c) 2024, Lawnchair
+
+Non-affiliation
+---------------
+Lawnchair is an independent open-source project. CalcVault is not affiliated with,
+endorsed by, or sponsored by the Lawnchair project, Google, or the Android Open Source
+Project. The names Lawnchair and Android are used only to identify the upstream software.
