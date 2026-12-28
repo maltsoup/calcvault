@@ -129,7 +129,27 @@ not included. Changes made for CalcVault:
    `ComponentUtils.java`, `StubActivityRecord.java`, `ActivityStack.java`, `TaskRecord.java`,
    `VActivityManagerService.java`, `VAppManagerService.java`, `PackageParserEx.java`, plus the new
    mirror/stub/helper files listed above and `SplitApkMetadata.java`, `LaunchDiagnostics.java`,
-   `SharedLibraries.java`, `ApplicationInfoHidden.java`.
+   `SharedLibraries.java`, `ApplicationInfoHidden.java`, `ClonedApkFiles.java`.
+
+9. **Read-only cloned APK storage (v1.1.3)** — Android 14+ (API 34+) throws
+   `SecurityException: Writable dex file '...' is not allowed.` when a class loader tries to load
+   dex from an APK the app can write to. The engine previously chmod-ed the private
+   `data/app/<pkg>/base.apk` copy to `755`, which hit this on device at step
+   `bind guest application`.
+   - `helper/utils/ClonedApkFiles.java` (pure Java, JVM-tested) verifies read-only state, copies
+     APKs to read-only staging files (`.apk-stage-*.tmp`) in the destination directory, and moves
+     them into place with rename(2) so an existing read-only APK can be replaced during updates.
+     It also hardens a base path plus split paths in place.
+   - `VAppManagerService.installPackage` validates all base/split sources, stages every copy as
+     read-only, commits all renames only after every copy succeeds, removes orphaned split APKs
+     and stale staging files, and chmods only the package directory (`755`) — never the APK
+     itself. `loadPackageInnerLocked` heals existing private clones (base + splits inside the
+     package directory only; `dependSystem` clones and external APKs are never touched), and
+     `VClientImpl.bindApplicationNoCheck` re-checks the guest `ApplicationInfo` code paths before
+     binding as a final guard.
+   - `VAppManagerService.chmodPackageDictionary` (package cache `package.ini`) is unchanged; the
+     APK chmod to `755` was removed. Tests: `ClonedApkFilesTest` (8 JVM tests) covers read-only
+     enforcement, staging, replacing read-only files, split hardening and cleanup on failure.
 
 ## Thread-safety / behaviour notes
 

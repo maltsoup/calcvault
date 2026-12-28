@@ -44,6 +44,7 @@ import com.lody.virtual.client.ipc.VirtualStorageManager;
 import com.lody.virtual.client.stub.VASettings;
 import com.lody.virtual.helper.compat.BuildCompat;
 import com.lody.virtual.helper.compat.StorageManagerCompat;
+import com.lody.virtual.helper.utils.ClonedApkFiles;
 import com.lody.virtual.helper.utils.LaunchDiagnostics;
 import com.lody.virtual.helper.utils.Reflect;
 import com.lody.virtual.helper.utils.VLog;
@@ -386,6 +387,13 @@ public final class VClientImpl extends IVClient.Stub {
             ApplicationInfo appInfo = VPackageManager.get().getApplicationInfo(packageName, 0, getUserId(vuid));
             if (appInfo == null) {
                 throw new IllegalStateException("Application info is unavailable for " + packageName);
+            }
+            // Android 14+ refuses to load dex from an app-writable APK. Files are normally
+            // stored read-only at install time and healed when packages load; this is a final
+            // guard for clones whose code files were created by older builds or restored caches.
+            if (!ClonedApkFiles.hardenCodePaths(appInfo.sourceDir, appInfo.splitSourceDirs)) {
+                VLog.w(TAG, "Some cloned app code files are unavailable or still writable for "
+                        + packageName);
             }
             data.appInfo = appInfo;
             appInfo.processName = processName;

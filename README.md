@@ -87,8 +87,20 @@ There are no accounts, no ads, no analytics and no tracking.
   guest package manager, guest binding checks every required object and always releases its lock,
   and the bogus one-element `splitNames` workaround was removed. Split names/paths/isolated-loading
   metadata are validated and normalized so `LoadedApk` only receives a complete, consistent set or
-  a base-only package. Verification is JVM tests (41 total) plus APK/manifest inspection; the
-  v1.1.2 launch outcome on a device is still unverified.
+  a base-only package. Verification is JVM tests plus APK/manifest inspection.
+- **Writable-dex fix (v1.1.3)** — the v1.1.2 diagnostics worked on a real device: opening Clock
+  now reached guest binding and reported
+  `SecurityException: Writable dex file '/data/user/0/io.github.maltsoup.calcvault/virtual/data/app/com.google.android.deskclock/base.apk' is not allowed.`
+  Android 14+ refuses to load dex code from an APK the app can write to, and the engine was
+  copying cloned base/split APKs into its private storage and then chmod-ing them to `755`
+  (owner-writable). v1.1.3 stores cloned base and split APKs read-only (all write permission bits
+  cleared; no write access for the app): copies are
+  staged as read-only temp files in the package directory and moved into place with an atomic
+  rename (updates can therefore replace old read-only files), stale splits/staging files are
+  cleaned up, and existing clones are healed to read-only both when packages load at startup and
+  before binding a guest process. No re-clone is normally needed. Verification is JVM tests
+  (49 total) plus APK/manifest inspection; the v1.1.3 launch result on a device is still
+  unverified.
 
 **Virtual space reality check (read before relying on it):**
 - It is **experimental**. The upstream fork targets Android 5–14 and explicitly warns that it is
@@ -228,20 +240,22 @@ PIN-wrapped blob ──RSA-2048 OAEP-SHA256 with Android Keystore key (non-expor
 
 ### Honest limitations (read this)
 - **The virtual space launch path is unverified on real hardware by the maintainer.** No device or
-  emulator run was performed for v1.1.2 (emulators were intentionally avoided because of low RAM,
-  and no physical device is attached). A user's real-device test of v1.1.1 confirmed that the Home
-  page, vault counts, cloned-app grid, Lawnchair detection in the Launcher card and the cloned-app
-  list rendered, and reported that launching Clock failed with the v1.1.1 snackbar
-  `The cloned app could not be prepared: NullPointerException`; v1.1.2 targets that failure and
-  adds step-level diagnostics, but its launch/split-APK fixes have not yet been confirmed on a
-  device. Other runtime behaviour (cloning apps such as ChatGPT/Discord, hidden-API bypass on
-  Android 15/16, foreground service limits, guest icons, `FLAG_SECURE` handoff and launcher
-  launching) likewise remains untested end-to-end. Verification for v1.1.2 was: compilation,
-  **41 passing JVM unit tests** (expression engine, PIN lockout, calculator helpers, vault crypto,
-  `ClientTransactionHandler` API 28–36 binary signatures/proxy overrides, and 13 launch
-  diagnostics / task-id / split-metadata tests), a signed release build, merged-manifest
-  inspection, `zipalign` and `apksigner` verification. Please report device results via GitHub
-  Issues.
+  emulator run was performed for v1.1.3 (emulators were intentionally avoided because of low RAM,
+  and no physical device is attached). Real-device tests by a user confirmed that the Home page,
+  vault counts, cloned-app grid, Lawnchair detection in the Launcher card and the cloned-app list
+  render. On v1.1.1, launching Clock failed with `The cloned app could not be prepared:
+  NullPointerException`; on v1.1.2, the new diagnostics showed the launch reached step
+  `bind guest application` and failed with
+  `SecurityException: Writable dex file '/data/user/0/io.github.maltsoup.calcvault/virtual/data/app/com.google.android.deskclock/base.apk' is not allowed.`
+  v1.1.3 makes cloned APKs read-only so Android 14+ can load them, but the fix itself has not yet
+  been confirmed on a device. Other runtime behaviour (cloning apps such as ChatGPT/Discord,
+  hidden-API bypass on Android 15/16, foreground service limits, guest icons, `FLAG_SECURE`
+  handoff and launcher launching) likewise remains untested end-to-end. Verification for v1.1.3
+  was: compilation, **49 passing JVM unit tests** (expression engine, PIN lockout, calculator
+  helpers, vault crypto, `ClientTransactionHandler` API 28–36 binary signatures/proxy overrides,
+  13 launch diagnostics / task-id / split-metadata tests, and 8 read-only cloned-APK staging
+  tests), a signed release build, merged-manifest inspection, `zipalign` and `apksigner`
+  verification. Please report device results via GitHub Issues.
 - **Not a system-level app hider or a full launcher replacement.** Cloning an app does not hide or
   uninstall the copy on your phone, does not hide CalcVault itself beyond its `Calculator`
   label/icon, and does not stop Android recents or notifications from showing cloned apps. The
@@ -256,7 +270,7 @@ PIN-wrapped blob ──RSA-2048 OAEP-SHA256 with Android Keystore key (non-expor
   quirks, and Android 15+ foreground-service restrictions. Apps with root/emulator/tamper checks,
   Play Integrity requirements or Google sign-in/purchases (for example parts of ChatGPT, Discord,
   or anything bought through Google Play) will usually refuse to run or crash. If a cloned app still
-  fails, note the exact snackbar text (it names the failing step from v1.1.2) and capture
+  fails, note the exact snackbar text (it names the failing step since v1.1.2) and capture
   `adb logcat` lines for `CalcVault`, `TransactionHandlerProxy`, `TransactionHandlerStub`,
   `HCallbackStub`, `VClientImpl`, `VirtualActivityStack`, `VActivityManager`, `VirtualCore`,
   `PackageParserCompat`, `HiddenApiBypass`, `ActivityTaskManager`, `AndroidRuntime` and

@@ -11,6 +11,7 @@ import com.lody.virtual.client.core.VirtualCore;
 import com.lody.virtual.helper.collection.IntArray;
 import com.lody.virtual.helper.compat.NativeLibraryHelperCompat;
 import com.lody.virtual.helper.utils.ArrayUtils;
+import com.lody.virtual.helper.utils.ClonedApkFiles;
 import com.lody.virtual.helper.utils.FileUtils;
 import com.lody.virtual.helper.utils.VLog;
 import com.lody.virtual.os.VEnvironment;
@@ -33,6 +34,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -134,10 +136,62 @@ public class VAppManagerService extends IAppManager.Stub {
                 return false;
             }
         }
+        // Heal clones installed by older builds that left base/split APKs writable. Android 14+
+        // refuses to load dex code from app-writable files.
+        hardenInstalledCodeFiles(ps);
         chmodPackageDictionary(cacheFile);
         PackageCacheManager.put(pkg, ps);
         BroadcastSystem.get().startApp(pkg);
         return true;
+    }
+
+    /**
+     * Makes the private APK copies of a non-system-dependent clone read-only. Files outside the
+     * package's own data/app directory (e.g. real phone APKs used by dependSystem clones) are
+     * never touched.
+     */
+    private void hardenInstalledCodeFiles(PackageSetting ps) {
+        if (ps == null || ps.dependSystem || ps.packageName == null) {
+            return;
+        }
+        File appDir = VEnvironment.getDataAppPackageDirectory(ps.packageName);
+        try {
+            appDir = appDir.getCanonicalFile();
+        } catch (IOException e) {
+            appDir = appDir.getAbsoluteFile();
+        }
+        if (ps.apkPath != null) {
+            hardenCodeFile(appDir, ps.apkPath);
+        } else {
+            hardenCodeFile(appDir, new File(appDir, "base.apk").getPath());
+        }
+        if (ps.splitCodePaths != null) {
+            for (String splitPath : ps.splitCodePaths) {
+                hardenCodeFile(appDir, splitPath);
+            }
+        }
+    }
+
+    private void hardenCodeFile(File appDir, String path) {
+        if (path == null) {
+            return;
+        }
+        File file = new File(path);
+        if (!file.isFile()) {
+            return;
+        }
+        try {
+            File canonical = file.getCanonicalFile();
+            if (!appDir.equals(canonical.getParentFile())) {
+                VLog.w(TAG, "Skipping code-file hardening outside package directory: " + path);
+                return;
+            }
+            if (!ClonedApkFiles.ensureReadOnly(canonical)) {
+                VLog.w(TAG, "Could not make cloned APK read-only: " + canonical.getPath());
+            }
+        } catch (IOException e) {
+            VLog.w(TAG, "Could not harden cloned APK: " + path, e);
+        }
     }
 
     @Override
@@ -240,53 +294,65 @@ public class VAppManagerService extends IAppManager.Stub {
 
         if (!dependSystem) {
             File privatePackageFile = new File(appDir, "base.apk");
-            File parentFolder = privatePackageFile.getParentFile();
-            if (!parentFolder.exists() && !parentFolder.mkdirs()) {
-                VLog.w(TAG, "Warning: unable to create folder : " + privatePackageFile.getPath());
-            } else if (privatePackageFile.exists() && !privatePackageFile.delete()) {
-                VLog.w(TAG, "Warning: unable to delete file : " + privatePackageFile.getPath());
-            }
             File baseApkFile = packageFile.isFile() ? packageFile : new File(pkg.baseCodePath);
-            try {
-                FileUtils.copyFile(baseApkFile, privatePackageFile);
-            } catch (IOException e) {
-                privatePackageFile.delete();
-                return InstallResult.makeFailure("Unable to copy the package file.");
+            if (!baseApkFile.isFile()) {
+                return InstallResult.makeFailure("Base APK is missing for " + pkg.packageName);
             }
-            // copy lib in base apk
-            NativeLibraryHelperCompat.copyNativeBinaries(baseApkFile, libDir);
-
-            packageFile = privatePackageFile;
-
-            if (pkg.splitNames != null && pkg.splitNames.length > 0) {
-                int length = pkg.splitNames.length;
-                splitCodePaths = new String[length];
-
-                for (int i = 0; i < length; i++) {
+            int splitLength = pkg.splitNames != null ? pkg.splitNames.length : 0;
+            List<File> destinationFiles = new ArrayList<>(splitLength + 1);
+            List<File> sourceFiles = new ArrayList<>(splitLength + 1);
+            destinationFiles.add(privatePackageFile);
+            sourceFiles.add(baseApkFile);
+            if (splitLength > 0) {
+                splitCodePaths = new String[splitLength];
+                for (int i = 0; i < splitLength; i++) {
                     String splitName = pkg.splitNames[i];
-                    File privateSplitFile = new File(appDir, splitName + ".apk");
-                    try {
-                        File sourceSplit = new File(pkg.splitCodePaths[i]);
-                        if (!sourceSplit.isFile()) {
-                            return InstallResult.makeFailure("Split APK is missing: " + splitName);
-                        }
-                        FileUtils.copyFile(sourceSplit, privateSplitFile);
-
-                        // copy lib in split apk
-                        NativeLibraryHelperCompat.copyNativeBinaries(privateSplitFile, libDir);
-                    } catch (IOException e) {
-                        privateSplitFile.delete();
-                        return InstallResult.makeFailure("Unable to copy split: " + splitName);
+                    File sourceSplit = new File(pkg.splitCodePaths[i]);
+                    if (!sourceSplit.isFile()) {
+                        return InstallResult.makeFailure("Split APK is missing: " + splitName);
                     }
+                    File privateSplitFile = new File(appDir, splitName + ".apk");
+                    destinationFiles.add(privateSplitFile);
+                    sourceFiles.add(sourceSplit);
                     splitCodePaths[i] = privateSplitFile.getPath();
                 }
             }
+            // Copy every base/split APK to a read-only staging file first and only then move
+            // them into place, so a failed copy never leaves a half-updated install and every
+            // installed code file is read-only (required to load dex on Android 14+).
+            List<File> stagedFiles = new ArrayList<>(destinationFiles.size());
+            try {
+                cleanupStaleCodeTemps(appDir);
+                for (int i = 0; i < sourceFiles.size(); i++) {
+                    stagedFiles.add(ClonedApkFiles.copyToReadOnlyTemp(
+                            sourceFiles.get(i), destinationFiles.get(i)));
+                }
+                for (int i = 0; i < stagedFiles.size(); i++) {
+                    ClonedApkFiles.replace(stagedFiles.get(i), destinationFiles.get(i));
+                }
+                stagedFiles.clear();
+            } catch (IOException e) {
+                VLog.w(TAG, "Unable to copy cloned app files for " + pkg.packageName + ": "
+                        + e.getMessage());
+                return InstallResult.makeFailure("Unable to copy the package file.");
+            } finally {
+                for (File staged : stagedFiles) {
+                    if (staged != null && staged.exists()) {
+                        staged.delete();
+                    }
+                }
+            }
+            removeOrphanedApks(appDir, destinationFiles);
+            for (File codeFile : destinationFiles) {
+                NativeLibraryHelperCompat.copyNativeBinaries(codeFile, libDir);
+            }
+            packageFile = privatePackageFile;
         }
 
         if (existOne != null) {
             PackageCacheManager.remove(pkg.packageName);
         }
-        chmodPackageDictionary(packageFile);
+        chmodAppDirectory(appDir);
         PackageSetting ps;
         if (existSetting != null) {
             ps = existSetting;
@@ -338,6 +404,55 @@ public class VAppManagerService extends IAppManager.Stub {
             }
         }
         return false;
+    }
+
+    private void cleanupStaleCodeTemps(File appDir) {
+        File[] files = appDir.listFiles();
+        if (files == null) {
+            return;
+        }
+        for (File file : files) {
+            String name = file.getName();
+            if (file.isFile() && name.startsWith(ClonedApkFiles.TEMP_PREFIX)
+                    && name.endsWith(ClonedApkFiles.TEMP_SUFFIX)) {
+                if (!file.delete()) {
+                    VLog.w(TAG, "Unable to delete stale staging file: " + name);
+                }
+            }
+        }
+    }
+
+    private void removeOrphanedApks(File appDir, List<File> keepFiles) {
+        Set<String> keep = new HashSet<>();
+        for (File file : keepFiles) {
+            keep.add(file.getName());
+        }
+        File[] files = appDir.listFiles();
+        if (files == null) {
+            return;
+        }
+        for (File file : files) {
+            String name = file.getName();
+            if (file.isFile() && name.toLowerCase(Locale.US).endsWith(".apk")
+                    && !keep.contains(name)) {
+                if (!file.delete()) {
+                    VLog.w(TAG, "Unable to delete stale cloned APK: " + name);
+                }
+            }
+        }
+    }
+
+    private void chmodAppDirectory(File appDir) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                if (FileUtils.isSymlink(appDir)) {
+                    return;
+                }
+                FileUtils.chmod(appDir.getAbsolutePath(), FileUtils.FileMode.MODE_755);
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
     }
 
     private void chmodPackageDictionary(File packageFile) {
