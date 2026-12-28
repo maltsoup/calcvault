@@ -44,6 +44,7 @@ import com.lody.virtual.client.ipc.VirtualStorageManager;
 import com.lody.virtual.client.stub.VASettings;
 import com.lody.virtual.helper.compat.BuildCompat;
 import com.lody.virtual.helper.compat.StorageManagerCompat;
+import com.lody.virtual.helper.crash.GuestCrashStore;
 import com.lody.virtual.helper.utils.ClonedApkFiles;
 import com.lody.virtual.helper.utils.LaunchDiagnostics;
 import com.lody.virtual.helper.utils.Reflect;
@@ -698,6 +699,7 @@ public final class VClientImpl extends IVClient.Stub {
         Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
             @Override
             public void uncaughtException(Thread t, Throwable e) {
+                recordGuestCrash(t, e);
                 CrashHandler handler = VClientImpl.gClient.crashHandler;
                 if (handler != null) {
                     handler.handleUncaughtException(t, e);
@@ -1234,6 +1236,7 @@ public final class VClientImpl extends IVClient.Stub {
 
         @Override
         public void uncaughtException(Thread t, Throwable e) {
+            recordGuestCrash(t, e);
             CrashHandler handler = VClientImpl.gClient.crashHandler;
             if (handler != null) {
                 handler.handleUncaughtException(t, e);
@@ -1242,6 +1245,108 @@ public final class VClientImpl extends IVClient.Stub {
                 System.exit(0);
             }
         }
+    }
+
+    /**
+     * Writes an uncaught guest exception to the host app's private crash store before the guest
+     * process exits, so the vault can show the stack trace after the user returns. Never throws
+     * and never lets diagnostics interfere with the engine's normal crash handling.
+     */
+    private static void recordGuestCrash(Thread thread, Throwable error) {
+        try {
+            if (error == null) {
+                return;
+            }
+            Context host = VirtualCore.get().getContext();
+            if (host == null) {
+                return;
+            }
+            File filesDir = host.getFilesDir();
+            if (filesDir == null) {
+                return;
+            }
+            String processName = null;
+            try {
+                processName = VirtualRuntime.getProcessName();
+            } catch (Throwable ignored) {
+            }
+            if (processName == null || processName.isEmpty()) {
+                try {
+                    processName = VirtualCore.get().getProcessName();
+                } catch (Throwable ignored) {
+                }
+            }
+            String packageName = null;
+            try {
+                packageName = gClient.getCurrentPackage();
+            } catch (Throwable ignored) {
+            }
+            String threadName = thread != null ? thread.getName() : null;
+            GuestCrashStore.write(filesDir, processName, packageName, threadName,
+                    collectCrashContext(), error);
+        } catch (Throwable ignored) {
+            // Diagnostics are best-effort only.
+        }
+    }
+
+    private static String[] collectCrashContext() {
+        List<String> lines = new ArrayList<>();
+        try {
+            String hostProcess = VirtualCore.get().getProcessName();
+            if (hostProcess != null && !hostProcess.isEmpty()) {
+                lines.add("Host process: " + hostProcess);
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            lines.add("Device: " + Build.MANUFACTURER + " " + Build.MODEL);
+            lines.add("Android: API " + Build.VERSION.SDK_INT + " (" + Build.VERSION.RELEASE + ")");
+            lines.add("ABIs: " + joinValues(Build.SUPPORTED_ABIS));
+        } catch (Throwable ignored) {
+        }
+        try {
+            AppBindData data = gClient.mBoundApplication;
+            ApplicationInfo ai = data != null ? data.appInfo : null;
+            if (ai != null) {
+                lines.add("Guest target SDK: " + ai.targetSdkVersion);
+                lines.add("Guest source dir: " + ai.sourceDir);
+                if (ai.splitSourceDirs != null && ai.splitSourceDirs.length > 0) {
+                    lines.add("Guest splits: " + joinValues(ai.splitSourceDirs));
+                }
+                lines.add("Guest native library dir: " + ai.nativeLibraryDir);
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            Context host = VirtualCore.get().getContext();
+            if (host != null) {
+                PackageManager pm = host.getPackageManager();
+                if (pm != null) {
+                    android.content.pm.PackageInfo hostInfo =
+                            pm.getPackageInfo(host.getPackageName(), 0);
+                    if (hostInfo != null) {
+                        lines.add("Host version: " + hostInfo.versionName
+                                + " (" + hostInfo.versionCode + ")");
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return lines.toArray(new String[0]);
+    }
+
+    private static String joinValues(String[] values) {
+        if (values == null || values.length == 0) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < values.length; i++) {
+            if (i > 0) {
+                sb.append(", ");
+            }
+            sb.append(values[i]);
+        }
+        return sb.toString();
     }
 
     private final class NewIntentData {

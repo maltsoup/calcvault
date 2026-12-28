@@ -38,8 +38,9 @@ import kotlinx.coroutines.withContext
  * Lists home launchers installed on the phone (such as Lawnchair) so the user can pick one,
  * open it, or jump to the system screen for changing the default home app.
  *
- * Shown on the vault Home page and in Settings. Launchers are external apps: CalcVault never
- * bundles or modifies them, and opening one leaves Calculator so the vault locks.
+ * Shown in Settings. Launchers are external apps: CalcVault never bundles or modifies them, and
+ * opening one leaves Calculator so the vault locks. The vault's own launcher-style Home page is
+ * separate and does not require a launcher app to be installed.
  */
 @Composable
 fun LauncherSection(

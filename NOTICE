@@ -34,9 +34,10 @@ compatibility fixes: expanded API 28-36 ClientTransactionHandler stub and
 TransactionHandlerProxy overrides, launch-failure callback via IUiCallback,
 NetworkSecurityConfigProvider refresh for bound guest apps, step-level
 launch diagnostics and task-id/affinity null guards, hardened guest
-application binding, split-APK metadata validation/normalization, and
+application binding, split-APK metadata validation/normalization,
 read-only staged cloned-APK storage for Android 14+ writable-dex
-enforcement). Native
+enforcement, and a local uncaught-exception crash report store for
+cloned apps (`GuestCrashStore` and VClientImpl hooks)). Native
 sources are in virtualapp/src/main/jni and can be rebuilt with
 scripts/build-virtualapp-native.sh.
 

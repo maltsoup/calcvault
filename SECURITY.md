@@ -29,6 +29,9 @@ In scope:
   failures, PIN disclosure in recents/screenshots, temp-file cleanup.
 - FileProvider URI exposure, backup/data-extraction leakage, unexpected permissions.
 - Vault-side changes that leak vault contents or bypass `FLAG_SECURE`/auto-lock.
+- Cloned-app diagnostics: unexpected network transmission, or exposure to other apps before the
+  user explicitly copies a report. (Diagnostic files are app-private, unencrypted, and outside the
+  vault PIN boundary; the user's own clipboard sharing is expected.)
 
 Out of scope / known limitations (documented in the README):
 - An attacker who knows the PIN can open the vault.
@@ -37,15 +40,23 @@ Out of scope / known limitations (documented in the README):
 - Flash storage does not guarantee physical erasure of deleted ciphertext.
 - The JVM does not provide formal memory-erasure guarantees; zeroization is best-effort.
 - Physical coercion or PIN reuse across services.
-- **Virtual space (experimental):** cloned-app data is *not* encrypted by the vault PIN, and the
+- **Virtual space (experimental):** cloned-app data and local cloned-app diagnostics (crash/exit
+  reports, last-launch record, dismissed marker) are *not* encrypted by the vault PIN, and the
   VirtualApp engine is not a hardened security boundary against malicious apps. Bugs in the
   third-party engine (hidden-API bypass, component/file-path remapping, foreground service, etc.)
   should be reported upstream and are accepted here on a best-effort basis. Reports about cloned
   apps refusing to run, crashing or lacking hardware permissions are expected limitations of this
   beta, not vault security issues.
+- **Local diagnostics can contain sensitive text.** Stack traces, ANR traces or native tombstones
+  may include app package names, file paths, memory addresses or exception messages. They stay in
+  app-private storage and are never uploaded by CalcVault; if you paste a copied report into a
+  public issue, review and redact it first. On Android 10 and older only engine-captured Java
+  uncaught-exception reports exist; on Android 11+ exit reasons come from the platform's
+  `getHistoricalProcessExitReasons` API for CalcVault's own stub processes.
 - Manifest permissions `INTERNET`, `ACCESS_NETWORK_STATE`, `ACCESS_WIFI_STATE`, `WAKE_LOCK`,
   `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_DATA_SYNC` are deliberately declared for cloned
-  apps; network use by cloned apps is expected behaviour.
+  apps; network use by cloned apps is expected behaviour. `usesCleartextTraffic="true"` and
+  `largeHeap="true"` are manifest flags, not permissions.
 
 ## Release verification
 

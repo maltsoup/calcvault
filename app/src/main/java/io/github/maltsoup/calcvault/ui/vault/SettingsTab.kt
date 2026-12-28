@@ -129,7 +129,7 @@ fun SettingsTab(repo: VaultRepository, onNotify: (String) -> Unit = {}) {
                 title = "Encrypted on this device",
                 subtitle = "${repo.items.size} item${if (repo.items.size == 1) "" else "s"} · ${formatBytes(totalBytes)}",
             )
-            StatLine("Photos", photos.toString())
+            StatLine("Images", photos.toString())
             StatLine("Videos", videos.toString())
             StatLine("Files", files.toString())
             NoteText(
@@ -138,10 +138,12 @@ fun SettingsTab(repo: VaultRepository, onNotify: (String) -> Unit = {}) {
             )
             NoteText(
                 "These counts cover encrypted vault items only. Apps cloned into the virtual " +
-                    "space (Apps tab) are stored separately in this app's private storage and " +
-                    "are not encrypted by the vault PIN.",
+                    "space (Cloned Apps on the home screen) are stored separately in this app's " +
+                    "private storage and are not encrypted by the vault PIN.",
             )
         }
+
+        ClonedAppDiagnosticsSection(onNotify = onNotify)
 
         SettingsSection(title = "About") {
             SettingsRow(
@@ -150,12 +152,12 @@ fun SettingsTab(repo: VaultRepository, onNotify: (String) -> Unit = {}) {
                 subtitle = "Open source · Apache-2.0",
             )
             NoteText(
-                "A working calculator with an encrypted vault, a home page and an experimental " +
-                    "virtual space for cloned apps. No ads, no analytics, no accounts. The " +
-                    "calculator and vault make no network calls; the INTERNET permission exists " +
-                    "only so apps cloned into the virtual space can use the network. Launcher " +
-                    "apps and the optional Lawnchair link open in other apps only when you tap " +
-                    "them.",
+                "A working calculator with an encrypted vault, a launcher-style home screen and " +
+                    "an experimental virtual space for cloned apps. No ads, no analytics, no " +
+                    "accounts. The calculator and vault make no network calls; the INTERNET " +
+                    "permission exists only so apps cloned into the virtual space can use the " +
+                    "network. Launcher apps and the optional Lawnchair link open in other apps " +
+                    "only when you tap them.",
             )
             NoteText(
                 "Not affiliated with Google, Lawnchair or with any “Calculator Vault” app. " +

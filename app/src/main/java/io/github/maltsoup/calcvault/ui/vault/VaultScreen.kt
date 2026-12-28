@@ -18,10 +18,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,12 +34,12 @@ import androidx.compose.foundation.lazy.items as lazyListItems
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Movie
@@ -51,9 +53,8 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -86,16 +87,19 @@ import androidx.core.content.FileProvider
 import io.github.maltsoup.calcvault.vault.VaultItem
 import io.github.maltsoup.calcvault.vault.VaultItemType
 import io.github.maltsoup.calcvault.vault.VaultRepository
+import io.github.maltsoup.calcvault.virtual.ClonedAppDiagnostics
+import io.github.maltsoup.calcvault.virtual.ClonedAppFailure
+import io.github.maltsoup.calcvault.virtual.buildFailureReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
 enum class VaultTab(val label: String, val icon: ImageVector) {
-    PHOTOS("Photos", Icons.Rounded.PhotoLibrary),
+    PHOTOS("Images", Icons.Rounded.PhotoLibrary),
     VIDEOS("Videos", Icons.Rounded.VideoLibrary),
     FILES("Files", Icons.Rounded.Folder),
-    APPS("Apps", Icons.Rounded.Apps),
+    APPS("Cloned Apps", Icons.Rounded.Apps),
     SETTINGS("Settings", Icons.Rounded.Settings),
 }
 
@@ -120,10 +124,17 @@ fun VaultScreen(
     var importDone by remember { mutableStateOf(0) }
     var importTotal by remember { mutableStateOf(0) }
     var pendingApkUri by remember { mutableStateOf<Uri?>(null) }
+    var crashNotice by remember { mutableStateOf<ClonedAppFailure?>(null) }
 
-    // Back from a tab returns to the home page; Back on the home page locks the vault.
+    // Back from an app screen returns to the launcher home; Back on the home screen locks the vault.
     BackHandler(enabled = true) {
         if (onHome) repository.lock() else onHome = true
+    }
+
+    // A cloned app that crashed while the vault was locked is reported the next time the vault
+    // is unlocked. The notice is dismissed once the user has seen or copied it.
+    LaunchedEffect(Unit) {
+        crashNotice = ClonedAppDiagnostics.latestUnseen(context)
     }
 
     fun notify(text: String) {
@@ -226,51 +237,46 @@ fun VaultScreen(
     }
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(if (onHome) "Home" else selected.label, style = MaterialTheme.typography.titleLarge)
-                        Text(
-                            text = when {
-                                onHome -> "Private space"
-                                selected == VaultTab.APPS -> "Virtual space · cloned apps"
-                                else -> "Encrypted vault"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
-                actions = {
-                    if (!onHome) {
-                        IconButton(onClick = { onHome = true }) {
-                            Icon(Icons.Rounded.Home, contentDescription = "Go to home")
-                        }
-                    }
-                    IconButton(onClick = { repository.lock() }) {
-                        Icon(Icons.Rounded.Lock, contentDescription = "Lock vault")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
-            )
+        containerColor = if (onHome) Color.Transparent else MaterialTheme.colorScheme.background,
+        contentWindowInsets = if (onHome) {
+            WindowInsets(0, 0, 0, 0)
+        } else {
+            ScaffoldDefaults.contentWindowInsets
         },
-        bottomBar = {
-            NavigationBar {
-                VaultTab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        selected = !onHome && selected == tab,
-                        onClick = {
-                            selected = tab
-                            onHome = false
-                        },
-                        icon = { Icon(tab.icon, contentDescription = null) },
-                        label = { Text(tab.label) },
-                    )
-                }
+        topBar = {
+            if (!onHome) {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(selected.label, style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                text = when (selected) {
+                                    VaultTab.APPS -> "Virtual space · cloned apps"
+                                    VaultTab.SETTINGS -> "Vault & app settings"
+                                    else -> "Encrypted vault"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = { onHome = true }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back to home",
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { repository.lock() }) {
+                            Icon(Icons.Rounded.Lock, contentDescription = "Lock vault")
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                    ),
+                )
             }
         },
         floatingActionButton = {
@@ -281,7 +287,7 @@ fun VaultScreen(
                     text = {
                         Text(
                             when (selected) {
-                                VaultTab.PHOTOS -> "Add photos"
+                                VaultTab.PHOTOS -> "Add images"
                                 VaultTab.VIDEOS -> "Add videos"
                                 VaultTab.APPS -> "Install APK"
                                 else -> "Add files"
@@ -292,7 +298,12 @@ fun VaultScreen(
                 )
             }
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.navigationBarsPadding(),
+            )
+        },
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -307,7 +318,6 @@ fun VaultScreen(
                         selected = tab
                         onHome = false
                     },
-                    onNotify = { message -> notify(message) },
                 )
             } else {
                 when (selected) {
@@ -390,7 +400,7 @@ fun VaultScreen(
     pendingDelete?.let { item ->
         DeleteConfirmDialog(
             title = when (item.type) {
-                VaultItemType.IMAGE -> "Delete photo?"
+                VaultItemType.IMAGE -> "Delete image?"
                 VaultItemType.VIDEO -> "Delete video?"
                 VaultItemType.FILE -> "Delete file?"
             },
@@ -404,6 +414,26 @@ fun VaultScreen(
                     deleting = false
                     pendingDelete = null
                     notify(if (ok) "Deleted" else "Could not delete item")
+                }
+            },
+        )
+    }
+
+    crashNotice?.let { failure ->
+        ClonedCrashDialog(
+            failure = failure,
+            onDismiss = {
+                ClonedAppDiagnostics.markSeen(context, failure.timeMs)
+                crashNotice = null
+            },
+            onCopy = {
+                val report = buildFailureReport(listOf(failure))
+                if (ClonedAppDiagnostics.copyText(context, "CalcVault cloned-app crash", report)) {
+                    ClonedAppDiagnostics.markSeen(context, failure.timeMs)
+                    crashNotice = null
+                    notify("Crash details copied")
+                } else {
+                    notify("Could not copy crash details")
                 }
             },
         )
@@ -425,9 +455,9 @@ private fun MediaGridTab(
     if (items.isEmpty()) {
         EmptyState(
             icon = if (type == VaultItemType.IMAGE) Icons.Rounded.PhotoLibrary else Icons.Rounded.VideoLibrary,
-            title = if (type == VaultItemType.IMAGE) "No photos yet" else "No videos yet",
+            title = if (type == VaultItemType.IMAGE) "No images yet" else "No videos yet",
             body = if (type == VaultItemType.IMAGE) {
-                "Tap “Add photos” to import from your gallery. Each photo is encrypted before it is stored in the vault."
+                "Tap “Add images” to import from your gallery. Each image is encrypted before it is stored in the vault."
             } else {
                 "Tap “Add videos” to import from your gallery. Videos play inside the vault and are encrypted at rest."
             },

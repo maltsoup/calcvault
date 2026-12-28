@@ -62,15 +62,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import io.github.maltsoup.calcvault.virtual.ClonedAppDiagnostics
 import io.github.maltsoup.calcvault.virtual.PhoneApp
 import io.github.maltsoup.calcvault.virtual.VaultApp
 import io.github.maltsoup.calcvault.virtual.VirtualInstallResult
 import io.github.maltsoup.calcvault.virtual.VirtualSpace
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /**
  * Holds virtual-space list state and runs install / remove / launch operations on the
@@ -214,6 +217,9 @@ class VirtualSpaceController(
         launchingPackage = app.packageName
         scope.launch {
             try {
+                withContext(Dispatchers.IO) {
+                    ClonedAppDiagnostics.recordLaunch(context, app.packageName, app.label)
+                }
                 val error = VirtualSpace.launchApp(app.packageName) { lateError ->
                     notify(lateError)
                 }
@@ -306,8 +312,8 @@ private fun VirtualSpaceContent(
             InfoNote(
                 "Apps added here run in an isolated virtual space inside Calculator. Their data " +
                     "stays in this app's private storage, but it is not encrypted by your vault " +
-                    "PIN. Tap an app to open it; leave the virtual space to return to the " +
-                    "calculator (the vault locks automatically).",
+                    "PIN. Cloned apps also appear as icons on your home screen. Opening one " +
+                    "leaves Calculator, so the vault locks automatically when you come back.",
             )
         }
 

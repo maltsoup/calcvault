@@ -63,7 +63,9 @@ not included. Changes made for CalcVault:
    (an exported service declared by `exposed-core`) in the app manifest, and forces the engine stub
    activities `ShortcutHandleActivity`, `ChooserActivity` and `ResolverActivity` to
    `android:exported="false"` (they are launched with explicit in-app intents, so only CalcVault
-   should be able to start them).
+   should be able to start them). Since v1.1.4 the host `<application>` also sets
+   `android:largeHeap="true"` so cloned apps that request a large heap (they run in CalcVault's
+   stub processes) get the larger heap ceiling; this is a manifest flag, not a permission.
 7. **Activity-launch compatibility (black-screen fixes)** —
    - `src/main/java/android/app/ClientTransactionHandler.java` is a compile-time AOSP-derived stub
      expanded to the union of every abstract/concrete method declared by Android 9 through Android
@@ -150,6 +152,28 @@ not included. Changes made for CalcVault:
    - `VAppManagerService.chmodPackageDictionary` (package cache `package.ini`) is unchanged; the
      APK chmod to `755` was removed. Tests: `ClonedApkFilesTest` (8 JVM tests) covers read-only
      enforcement, staging, replacing read-only files, split hardening and cleanup on failure.
+
+10. **Local cloned-app crash capture (v1.1.4)** —
+    - New `helper/crash/GuestCrashStore.java` (pure Java, no Android framework imports) writes
+      bounded uncaught-exception reports (max 48K chars, newest 8 kept) to the host app's private
+      `filesDir/guest-crashes/` using `crash-<timeMs>-<random>.txt` files. Reports contain time
+      (epoch + UTC), guest package, process, thread, extra context lines, a `---` separator and
+      the Java stack trace; header values are single-line sanitized/bounded, reads are bounded,
+      and all errors are swallowed so diagnostics never throw. `write`, `writeAt` (test seam),
+      `format`, `list`, `latest`, `clear` and `directory` are public/static.
+    - `VClientImpl.setupUncaughtHandler` (default handler) and `RootThreadGroup.uncaughtException`
+      call the new `recordGuestCrash(t, e)` before the engine's existing `CrashHandler`/previous
+      handler runs. `recordGuestCrash` collects device manufacturer/model, Android API/release,
+      ABIs, host version, guest target SDK, guest source dir, split dirs and native library dir
+      (all best-effort) and writes the report via `GuestCrashStore.write`; the engine's existing
+      crash handling is unchanged. The host app's `ClonedAppDiagnostics` combines these reports
+      with Android's `getHistoricalProcessExitReasons` (API 30+, own stub processes only) and
+      shows them in the unlock dialog and Settings; nothing is uploaded.
+    - No new permissions and no JNI changes. Tests: `GuestCrashStoreTest` (7 JVM tests) covers
+      formatting, truncation, header sanitization/context, write/list ordering, retention pruning,
+      package filtering/latest lookup and clear; `ClonedAppFailuresTest` (9 JVM tests) covers exit
+      classification/descriptions, Java-vs-exit dedupe, launch-window matching, report formatting
+      and launch-record encoding/decoding. Full app suite: 65 JVM tests.
 
 ## Thread-safety / behaviour notes
 

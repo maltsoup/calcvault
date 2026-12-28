@@ -58,7 +58,9 @@ Expected:
 - `<queries>` contains `MAIN`/`LAUNCHER` and `MAIN`/`HOME` intent entries (for cloning phone apps
   and listing installed home launchers; no `QUERY_ALL_PACKAGES`).
 - `allowBackup=false`, `fullBackupContent=false`, `usesCleartextTraffic=true` (needed so cloned
-  apps’ plain HTTP still works; vault/calculator code has no network I/O).
+  apps’ plain HTTP still works; vault/calculator code has no network I/O), and `largeHeap=true`
+  (since v1.1.4, so cloned apps requesting a large heap get the larger ceiling in CalcVault's stub
+  processes; a manifest flag, not a permission).
 - `me.weishu.exposed.LogcatService` is absent (removed with `tools:node="remove"`).
 - Exported components besides `MainActivity`: only engine job services protected by
   `android.permission.BIND_JOB_SERVICE` (`StubJob`, `DaemonJobService`) and AndroidX’s
